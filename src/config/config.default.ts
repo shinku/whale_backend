@@ -40,6 +40,35 @@ export default (appInfo: MidwayAppInfo) => {
         'wxd1759a13d5977a28',
       appsecret: process.env.WX_APP_SECRET || '',
     },
+    weixinOfficeServer: {
+      appid:
+        process.env.WX_OFFICE_APP_ID ||
+        process.env.WX_OFFICIAL_APP_ID ||
+        '',
+      appsecret:
+        process.env.WX_OFFICE_APP_SECRET ||
+        process.env.WX_OFFICIAL_APP_SECRET ||
+        '',
+    },
+    appAccessToken: {
+      // 提前刷新，避免临界时间拿到即将失效的凭证
+      refreshAheadSeconds: Number(
+        process.env.WX_ACCESS_TOKEN_REFRESH_AHEAD_SECONDS || 300
+      ),
+    },
+    adminLogin: {
+      // 二维码生成后等待扫码的有效期
+      pendingTtlSeconds: Number(
+        process.env.ADMIN_LOGIN_PENDING_TTL_SECONDS || 5 * 60
+      ),
+      // 扫码登录成功后的 token 有效期，固定要求为 24 小时
+      sessionTtlSeconds: Number(
+        process.env.ADMIN_LOGIN_SESSION_TTL_SECONDS || 24 * 60 * 60
+      ),
+      miniProgramPage:
+        process.env.ADMIN_LOGIN_MINIPROGRAM_PAGE ||
+        'pages/welcome/welcome',
+    },
     wxPay: {
       appId: process.env.WX_PAY_APP_ID || '',
       mchId: process.env.WX_PAY_MCH_ID || '',

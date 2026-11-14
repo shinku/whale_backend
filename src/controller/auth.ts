@@ -27,11 +27,6 @@ export class AuthController {
     const lane = this.ctx.lane || LANE.WHALE;
     const loginResult = await this.wechatService.exchangeLoginCode(code);
     const openid = String(loginResult.openid);
-    console.log({
-      code,
-      lane,
-      loginResult
-    })
     const token = this.authService.signAccessToken(openid, lane);
     return {
       data: {
@@ -42,4 +37,5 @@ export class AuthController {
       },
     };
   }
+
 }
