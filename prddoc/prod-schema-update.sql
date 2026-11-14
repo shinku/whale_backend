@@ -23,12 +23,29 @@ SET NAMES utf8mb4;
 CREATE TABLE IF NOT EXISTS `ai_subject_store` (
   `id` int NOT NULL AUTO_INCREMENT,
   `requestid` varchar(64) NOT NULL COMMENT '接口返回给前端的唯一请求 id（uuid）',
+  `type` varchar(64) DEFAULT NULL COMMENT '业务类型，由前端在生成结果后更新',
+  `openid` varchar(128) DEFAULT NULL COMMENT '创建记录的用户 openid',
   `store_content` text NOT NULL COMMENT '出题或图片翻译结果',
   `createdAt` datetime NOT NULL,
   `updatedAt` datetime NOT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `idx_ai_subject_store_requestid` (`requestid`)
+  UNIQUE KEY `idx_ai_subject_store_requestid` (`requestid`),
+  KEY `idx_ai_subject_store_openid_created` (`openid`, `createdAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='AI 出题结果存储，有效期 24 小时';
+
+CREATE TABLE IF NOT EXISTS `error_exam_collection` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `requestid` varchar(64) NOT NULL
+    COMMENT '接口返回给前端的唯一请求 id（uuid）',
+  `openid` varchar(128) NOT NULL COMMENT '创建错题集的用户 openid',
+  `schema_content` json NOT NULL
+    COMMENT '错题集页面数据 { version, pages }',
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_error_exam_collection_requestid` (`requestid`),
+  KEY `idx_error_exam_collection_openid` (`openid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户错题集';
 
 CREATE TABLE IF NOT EXISTS `vip_plan` (
   `id` int NOT NULL AUTO_INCREMENT,

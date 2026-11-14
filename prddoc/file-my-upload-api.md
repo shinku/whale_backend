@@ -1,8 +1,8 @@
-# 我的文件列表接口对接文档（/api/file/myupload）
+# 我的文件接口对接文档（/api/file/myupload）
 
 ## 1. 接口概述
 
-该接口用于分页查询当前用户通过文件转换、题目检测等操作生成的文件记录，按记录 ID 倒序返回，最新文件在前。
+该接口用于分页查询和删除当前用户通过文件转换、题目检测等操作生成的文件记录。
 
 | 项 | 说明 |
 | --- | --- |
@@ -125,6 +125,15 @@ async function getMyUploads({ page = 1, limit = 20, lane = 'whale' } = {}) {
 | `offset` | number | 当前偏移量 |
 | `hasMore` | boolean | 是否还有下一页 |
 
+`hasMore` 的计算方式为：
+
+```text
+hasMore = offset + list.length < count
+```
+
+前端首次请求传 `page=1`；当 `hasMore === true` 时继续请求下一页并递增 `page`，
+当 `hasMore === false` 时停止加载。
+
 ### 4.2 异常响应
 
 ```json
@@ -136,7 +145,107 @@ async function getMyUploads({ page = 1, limit = 20, lane = 'whale' } = {}) {
 
 调用方应同时判断 HTTP `res.ok` 和响应体 `status === 200`。
 
-## 5. 使用建议
+## 5. 删除文件记录
+
+### 5.1 请求
+
+使用同一个 `/api/file/myupload` 路径，HTTP 方法改为 `DELETE`。请求体只需要传入从文件列表中获取的 `id`，用户身份仍通过 `x-user-id` 请求头确认。
+
+```http
+DELETE /api/file/myupload
+Content-Type: application/json
+x-user-id: <当前用户openid>
+
+{
+  "id": 128
+}
+```
+
+也可以把 `id` 放在 query 中：
+
+```http
+DELETE /api/file/myupload?id=128
+```
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | number | 是 | 文件记录 ID，必须为正整数 |
+
+后端执行的删除条件是：
+
+```text
+id = <id> AND user_id = <x-user-id>
+```
+
+因此即使传入其他用户的记录 ID，也无法删除对方数据。
+
+### 5.2 成功响应
+
+```json
+{
+  "status": 200,
+  "data": {
+    "id": 128,
+    "deleted": true
+  }
+}
+```
+
+### 5.3 异常响应
+
+| HTTP 状态 | message | 说明 |
+| --- | --- | --- |
+| `400` | `id 必须是正整数` | 缺少 id 或 id 非法 |
+| `401` | `请先登录` | 缺少 `x-user-id` |
+| `404` | `文件不存在或无权删除` | 记录不存在、已删除，或不属于当前 openid |
+
+当前删除接口只删除数据库中的 `user_record_cleanpaper_image` 记录，不删除 OSS 中对应的图片对象。
+
+### 5.4 小程序调用
+
+文件列表中的 `list[].id` 可以直接作为删除参数：
+
+```ts
+import { API_TYPE, getApiUrl } from "../../config/config.default";
+import { request } from "../../utils/request";
+
+type TDeleteUploadResponse = {
+  status: number;
+  message?: string;
+  data?: {
+    id: number;
+    deleted: boolean;
+  };
+};
+
+export const deleteMyUpload = async (id: number) => {
+  const response = await request<TDeleteUploadResponse>(
+    getApiUrl(API_TYPE.getFiles),
+    "DELETE",
+    { id }
+  );
+  if (response.data.status !== 200 || !response.data.data?.deleted) {
+    throw new Error(response.data.message || "删除失败，请重试");
+  }
+  return response.data.data;
+};
+```
+
+导出记录页删除成功后，需要同步移除本地列表：
+
+```ts
+await deleteMyUpload(id);
+this.setData({
+  list: this.data.list.filter(item => item.id !== id),
+  count: Math.max(0, this.data.count - 1)
+});
+```
+
+不要调用 `wx.request` 时遗漏 `x-user-id`。项目封装的 `request()` 会自动读取当前登录用户并附加该请求头。
+
+## 6. 使用建议
 
 1. 文件记录由转换接口成功后异步写入；刚完成转换时如果列表暂时没有新文件，可稍后刷新。
 2. 列表展示建议使用 `url` 作为预览/下载地址，使用 `file` 作为业务对象路径。

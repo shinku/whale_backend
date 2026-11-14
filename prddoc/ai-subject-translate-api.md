@@ -94,8 +94,12 @@ x-user-id: <openid>
 
 `source` 是原图上传到 OSS 后的相对路径，`result` 是翻译结果。接口会把
 `{ source, result, direction, imageWidth, imageHeight }` 写入
-`ai_subject_store`，有效期 24 小时，并返回 UUID
-格式的 `id`。数据库不保存图片 Base64。
+`ai_subject_store`，同时自动保存当前用户 `openid`，`type` 初始为空；有效期
+24 小时，并返回 UUID 格式的 `id`。数据库不保存图片 Base64。
+
+需要补充业务类型、按 openid 查询记录或删除记录时，使用图片翻译响应中的 `id`
+调用 AI Subjects 记录管理接口。详细参数和示例见
+[subjects-api.md](./subjects-api.md)。
 
 响应外层统一为：
 

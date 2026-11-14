@@ -185,5 +185,6 @@ const jumpUrl = `/api/file/get/${fileName}`; // => 302 跳转到 fms.whalepea.co
 - `POST /api/file/base64_to_pdf`：图片 base64 数组 → PDF，见 [`prddoc/file-base64-to-pdf-api.md`](./file-base64-to-pdf-api.md)。
 - `POST /api/file/base64_to_word`：单张图片 base64 → Word，见 [`prddoc/file-base64-to-word-api.md`](./file-base64-to-word-api.md)。
 - `POST /api/file/expend_2_file`：图片地址（`file_urls`）→ PDF / Word，支持 `to_type=pdf|docx`。
-- `POST /api/file/upload`：multipart 文件上传（`@Files`），与本接口功能相近但入参是文件流。
+- `POST /api/file/upload`：multipart 文件上传（`@Files`），与本接口功能相近但入参是文件流，
+  详见 [`prddoc/file-upload-api.md`](./file-upload-api.md)。
 - `GET /api/file/get/:bucketname/:filename`：文件跳转接口，302 到 `https://fms.whalepea.com`。

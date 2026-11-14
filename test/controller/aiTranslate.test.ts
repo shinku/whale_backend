@@ -74,6 +74,8 @@ describe('Ai subject translate', () => {
     );
     expect(create).toHaveBeenCalledWith({
       requestid: expect.any(String),
+      type: null,
+      openid: 'openid-1',
       store_content: expect.stringMatching(
         /"source":"pub\/openid-1\//
       ),
@@ -89,6 +91,9 @@ describe('Ai subject translate', () => {
       request: {
         body: {},
       },
+      get: jest.fn((name: string) =>
+        name === 'x-user-id' ? 'openid-1' : undefined
+      ),
     } as any;
 
     await expect(controller.translateSubject()).rejects.toMatchObject({
@@ -106,6 +111,9 @@ describe('Ai subject translate', () => {
           direction: 'invalid',
         },
       },
+      get: jest.fn((name: string) =>
+        name === 'x-user-id' ? 'openid-1' : undefined
+      ),
     } as any;
 
     await expect(controller.translateSubject()).rejects.toMatchObject({

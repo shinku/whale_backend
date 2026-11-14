@@ -11,6 +11,7 @@ import {
 import { IUserOptions } from '../interface';
 import { UserLimitModel } from '../model/UserLimitModel';
 import { UserModel } from '../model/UserModel';
+import { maskMobile } from '../utils';
 import { VipMembershipService } from './VipMembershipService';
 
 export type TUserCountLimitMap = Record<TUserCountLimitField, number>;
@@ -66,7 +67,7 @@ export class UserService {
       lane,
       registered: Boolean(user),
       userName: user?.user_name || null,
-      mobile: this.maskMobile(user?.user_mobile),
+      mobile: maskMobile(user?.user_mobile),
       vip: {
         type: membership?.type || 'guest',
         active: Boolean(membership?.active),
@@ -323,11 +324,4 @@ export class UserService {
     return result;
   }
 
-  private maskMobile(value: string | null | undefined) {
-    const mobile = String(value || '').trim();
-    if (!/^1\d{10}$/.test(mobile)) {
-      return mobile || null;
-    }
-    return `${mobile.slice(0, 3)}****${mobile.slice(-4)}`;
-  }
 }

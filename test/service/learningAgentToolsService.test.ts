@@ -73,6 +73,15 @@ describe('LearningAgentToolsService', () => {
         },
       }),
     } as any;
+    service.errorExamCollectionService = {
+      createFromDetection: jest.fn().mockResolvedValue({
+        requestid: 'requestid-1',
+        schema: {
+          version: 1,
+          pages: [{ error_exams: ['https://example.com/error.jpg'] }],
+        },
+      }),
+    } as any;
     const collect = service
       .buildTools({ profile })
       .find(item => item.name === 'collect_wrong_questions')!;
@@ -89,7 +98,17 @@ describe('LearningAgentToolsService', () => {
           structure_result: [{ block_type: 'wrong_question' }],
         },
       },
+      error_exam_collection: {
+        requestid: 'requestid-1',
+      },
     });
+    expect(
+      service.errorExamCollectionService.createFromDetection
+    ).toHaveBeenCalledWith(
+      'openid-1',
+      'AAAA',
+      [{ block_type: 'wrong_question', location: [1, 2] }]
+    );
     expect(service.userService.assertCountLimitAvailable).toHaveBeenCalledWith(
       'openid-1',
       'whale',

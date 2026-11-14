@@ -1,5 +1,6 @@
 import {
   Config,
+  Del,
   Fields,
   Files,
   Get,
@@ -7,6 +8,7 @@ import {
   Param,
   Post,
   Provide,
+  Put,
 } from '@midwayjs/core';
 import axios from 'axios';
 import { Document, Packer, Paragraph, TextRun } from 'docx';
@@ -21,11 +23,13 @@ import {
 } from 'fs';
 import { join } from 'path';
 import { PassThrough, Stream } from 'stream';
+import { BusinessError } from '../core/errors';
 import { LANE } from '../core/enums';
 import { FileRecordMiddleware } from '../middleware/fileRecord';
 import { VipCheckMiddleware } from '../middleware/vipCheck';
 import { UserRecordModel } from '../model/UserRecord';
 import { ErrorCollectService } from '../service/ErrorCollectService';
+import { ErrorExamCollectionService } from '../service/ErrorExamCollectionService';
 import { FileService } from '../service/FileService';
 import { ImageService } from '../service/ImageService';
 import { OssService } from '../service/OssService';
@@ -116,6 +120,9 @@ export class FileController {
 
   @Inject()
   errorCollectService!: ErrorCollectService;
+
+  @Inject()
+  errorExamCollectionService!: ErrorExamCollectionService;
 
   @Get('/get/:bucketname/:filename')
   async accessFile(
@@ -281,6 +288,45 @@ export class FileController {
     };
   }
 
+  @Del('/myupload')
+  async deleteMyUpload() {
+    const userId = String(
+      this.ctx.userId || this.ctx.get('x-user-id') || ''
+    ).trim();
+    if (!userId) {
+      throw new BusinessError('请先登录', 401, 'AUTH_REQUIRED');
+    }
+    const body = this.ctx.request.body || {};
+    const query = this.ctx.query || {};
+    const id = Number(body.id ?? query.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new BusinessError(
+        'id 必须是正整数',
+        400,
+        'FILE_RECORD_ID_INVALID'
+      );
+    }
+    const deleted = await UserRecordModel.destroy({
+      where: {
+        id,
+        user_id: userId,
+      },
+    });
+    if (deleted === 0) {
+      throw new BusinessError(
+        '文件不存在或无权删除',
+        404,
+        'FILE_RECORD_NOT_FOUND'
+      );
+    }
+    return {
+      data: {
+        id,
+        deleted: true,
+      },
+    };
+  }
+
   async getQa(file: Buffer, fields: Record<string, any>) {
     const { text = '这道题目怎么解' } = fields;
     const requestUrl = 'https://token.market.alicloudapi.com/qSlove';
@@ -313,10 +359,54 @@ export class FileController {
     middleware: [VipCheckMiddleware, FileRecordMiddleware],
   })
   async errorCollect() {
-    const result = await this.errorCollectService.collect(
-      this.ctx.request.body?.media_id
-    );
-    return result;
+    const openid = this.requireUserId();
+    const mediaId = this.ctx.request.body?.media_id;
+    const result = await this.errorCollectService.collect(mediaId);
+    const collection =
+      await this.errorExamCollectionService.createFromDetection(
+        openid,
+        mediaId,
+        result.data.structure_result
+      );
+    return {
+      ...result,
+      requestid: collection.requestid,
+      error_exam_collection: collection,
+    };
+  }
+
+  @Get('/error_collect')
+  async listErrorExamCollections() {
+    const query = this.ctx.query || {};
+    return {
+      data: await this.errorExamCollectionService.listByOpenid(
+        query.openid,
+        query.page,
+        query.limit
+      ),
+    };
+  }
+
+  @Get('/error_collect/:requestid')
+  async getErrorExamCollection(@Param('requestid') requestid: string) {
+    return {
+      data: await this.errorExamCollectionService.getByRequestId(
+        this.requireUserId(),
+        requestid
+      ),
+    };
+  }
+
+  @Put('/error_collect/:requestid/pages')
+  async updateErrorExamPages(@Param('requestid') requestid: string) {
+    const body = this.ctx.request.body || {};
+    return {
+      data: await this.errorExamCollectionService.updatePages(
+        this.requireUserId(),
+        requestid,
+        body.schema ?? body
+      ),
+    };
   }
 
   /**

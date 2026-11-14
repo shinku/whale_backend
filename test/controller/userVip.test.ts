@@ -12,6 +12,7 @@ describe('GET /api/user/:token VIP fields', () => {
       {
         openid: 'openid-1',
         user_name: 'tester',
+        user_mobile: '13812345678',
         lane: 'whale',
       } as any,
       true,
@@ -55,10 +56,38 @@ describe('GET /api/user/:token VIP fields', () => {
     const result = await controller.getUserInfo();
 
     expect(result.data.vip).toEqual(vip);
+    expect(result.data.user_mobile).toBe('138****5678');
     expect(result.data.type).toBe('quarterly');
     expect(result.data.available_end).toEqual(
       new Date('2026-12-30T00:00:00.000Z')
     );
     expect(controller.vipService.getVipInfo).toHaveBeenCalledWith('openid-1');
+  });
+
+  it('masks user_mobile in the current user data response', async () => {
+    jest.spyOn(UserModel, 'findOne').mockResolvedValue({
+      openid: 'openid-1',
+      user_name: 'tester',
+      user_mobile: '13987654321',
+      lane: 'whale',
+    } as any);
+    const controller = new UserController();
+    controller.ctx = {
+      userId: 'openid-1',
+      lane: 'whale',
+    } as any;
+    controller.pointerService = {
+      userInitialization: jest.fn().mockResolvedValue(10),
+    } as any;
+    controller.vipService = {
+      userVipInitializatin: jest.fn().mockResolvedValue({}),
+    } as any;
+    controller.userService = {
+      initializeUserCountLimits: jest.fn().mockResolvedValue({}),
+    } as any;
+
+    await expect(controller.getUserBaseInfo()).resolves.toMatchObject({
+      user_mobile: '139****4321',
+    });
   });
 });

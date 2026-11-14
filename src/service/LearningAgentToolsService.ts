@@ -15,6 +15,7 @@ import { LANE } from '../core/enums';
 import { UserRecordModel } from '../model/UserRecord';
 import { AgentUserProfile, UserService } from './UserService';
 import { ErrorCollectService } from './ErrorCollectService';
+import { ErrorExamCollectionService } from './ErrorExamCollectionService';
 import { FileService } from './FileService';
 import { ImageService } from './ImageService';
 import { OssService } from './OssService';
@@ -40,6 +41,9 @@ export class LearningAgentToolsService {
 
   @Inject()
   errorCollectService!: ErrorCollectService;
+
+  @Inject()
+  errorExamCollectionService!: ErrorExamCollectionService;
 
   @Inject()
   fileService!: FileService;
@@ -99,11 +103,20 @@ export class LearningAgentToolsService {
             openid,
             lane,
             FILE_ERROR_COLLECT_COUNT_LIMIT,
-            async () => ({
-              result: await this.errorCollectService.collect(
-                buffer.toString('base64')
-              ),
-            })
+            async () => {
+              const mediaId = buffer.toString('base64');
+              const result = await this.errorCollectService.collect(mediaId);
+              const collection =
+                await this.errorExamCollectionService.createFromDetection(
+                  openid,
+                  mediaId,
+                  result.data.structure_result
+                );
+              return {
+                result,
+                error_exam_collection: collection,
+              };
+            }
           );
         }),
       {

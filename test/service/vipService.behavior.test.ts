@@ -512,8 +512,8 @@ describe('admin user VIP projection', () => {
     const controller = new UserController();
 
     const result = await (controller as any).attachVipInfo([
-      { openid: 'openid-vip' },
-      { openid: 'openid-guest' },
+      { openid: 'openid-vip', user_mobile: '13812345678' },
+      { openid: 'openid-guest', user_mobile: '13987654321' },
     ]);
 
     expect(result[0]).toEqual(
@@ -523,6 +523,7 @@ describe('admin user VIP projection', () => {
         vip_name: '季卡会员',
         vip_order_no: 'VIP_LATEST',
         vip_active: true,
+        user_mobile: '138****5678',
       })
     );
     expect(result[1]).toEqual(
@@ -531,6 +532,7 @@ describe('admin user VIP projection', () => {
         vip_type: 'guest',
         vip_order_no: null,
         vip_active: false,
+        user_mobile: '139****4321',
       })
     );
   });

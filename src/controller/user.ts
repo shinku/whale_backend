@@ -7,6 +7,7 @@ import { PointService } from '../service/PointService';
 import { UserService } from '../service/UserService';
 import { VipService } from '../service/VipService';
 import { WehchatApiService } from '../service/WechatApiService';
+import { maskMobile } from '../utils';
 import Api from './api/Api';
 
 @Api('', ['checkUserLoginMiddleware'])
@@ -64,6 +65,7 @@ export class user {
     return {
       data: {
         ...record,
+        user_mobile: maskMobile(record.user_mobile),
         ...vipInfo,
         vip,
         amount,
@@ -183,6 +185,7 @@ export class user {
     );
     return {
       ...record,
+      user_mobile: maskMobile(record.user_mobile),
       ...vipInfo,
       amount,
       ...countLimitInfo,

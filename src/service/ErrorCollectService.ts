@@ -141,7 +141,7 @@ export class ErrorCollectService {
         const body = error.response?.data as
           | Partial<ErrorCollectUpstreamResponse>
           | undefined;
-        const inner = this.getInnerResponse(body);
+        const inner = this.getInnerResponse(body as any);
         const code = Number(inner?.code ?? body?.code);
         if (Number.isFinite(code) && ERROR_COLLECT_CODE_MESSAGE[code]) {
           throw new Error(ERROR_COLLECT_CODE_MESSAGE[code]);

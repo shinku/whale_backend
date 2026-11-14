@@ -5,6 +5,7 @@ import { isVipActive } from '../../core/vip';
 import { UserModel } from '../../model/UserModel';
 import { VipOrderModel } from '../../model/VipOrderModel';
 import { VipService } from '../../service/VipService';
+import { maskMobile } from '../../utils';
 import { AdminApi } from '../api/Api';
 
 const PLAN_MEMBER_TYPES: Record<string, string> = {
@@ -129,6 +130,7 @@ export class UserController {
       const vipInfo = this.getVipInfoFromOrder(order, now);
       return {
         ...user,
+        user_mobile: maskMobile(user.user_mobile),
         user_id: user.openid,
         ...vipInfo,
       };

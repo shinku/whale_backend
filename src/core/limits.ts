@@ -44,6 +44,6 @@ export const FILE_TEXT_2_WORD_COUNT_LIMIT: TUserCountLimitField =
 
 /**
  * ai_subject_store 出题结果的保存时长：24 小时。
- * 由 AiSubjectStoreTask 每小时清理一次过期数据。
+ * 查询时按该时长判断是否过期，不再定时物理删除记录。
  */
 export const AI_SUBJECT_STORE_TTL = 24 * 60 * 60 * 1000;

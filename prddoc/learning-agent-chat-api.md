@@ -436,7 +436,7 @@ Agent 当前可使用：
 | 工具                        | 用途                                      |
 | --------------------------- | ----------------------------------------- |
 | `read_chat_history`         | 按需读取历史聊天记录，默认返回最近 6 条   |
-| `collect_wrong_questions`   | 识别错题区域，封装原错题收集接口          |
+| `collect_wrong_questions`   | 识别错题区域、上传 OSS 并创建持久化错题集 |
 | `clear_handwriting`         | 清除手写笔迹并上传干净图片                |
 | `images_to_pdf`             | 多张题目图片合成 PDF                      |
 | `markdown_to_word`          | 学习计划、试卷和辅导材料导出 Word         |
@@ -444,6 +444,10 @@ Agent 当前可使用：
 | `list_my_uploaded_files`    | 查询当前用户最近生成的文件                |
 
 文件类工具仍受现有用户次数限制。Agent 的文件系统沙箱位于当前项目 `output/learning-agent/` 下，并按用户和会话隔离，不能访问项目源码、配置或沙箱外路径。
+
+`collect_wrong_questions` 返回 `result` 和 `error_exam_collection`。后者包含持久化错题集的
+`requestid` 与 `schema`，前端后续可用该 requestid 查询或更新错题页面布局。详见
+[错题收集接口文档](./file-error-collect-api.md)。
 
 ## 8. 前端接入注意事项
 

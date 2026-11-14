@@ -1,13 +1,15 @@
-import { Get, Inject, Param, Post, Provide } from '@midwayjs/core';
+import { Del, Get, Inject, Param, Post, Provide, Put } from '@midwayjs/core';
 import { loadImage } from '@napi-rs/canvas';
 import { randomUUID } from 'crypto';
 import { Context } from 'egg';
+import { Op } from 'sequelize';
 import { Readable } from 'stream';
 import { AI_SUBJECT_STORE_TTL } from '../core/limits';
 import { BusinessError } from '../core/errors';
 import { VipCheckMiddleware } from '../middleware/vipCheck';
 import { AiSubjectStoreModel } from '../model/AiSubjectStoreModel';
 import { AIService } from '../service/AiService';
+import { AuthService } from '../service/AuthService';
 import { PromptService } from '../service/PromptService';
 import { ImageTranslationDirection, QwenService } from '../service/QwenService';
 import { OssService } from '../service/OssService';
@@ -15,6 +17,8 @@ import { buildUserOssPath } from '../service/utils/file';
 import Api from './api/Api';
 
 const MAX_TRANSLATE_IMAGE_BYTES = 10 * 1024 * 1024;
+const AI_SUBJECT_DEFAULT_PAGE_SIZE = 20;
+const AI_SUBJECT_MAX_PAGE_SIZE = 100;
 
 @Provide()
 @Api('/ai')
@@ -33,6 +37,9 @@ export class Ai {
 
   @Inject()
   ossService!: OssService;
+
+  @Inject()
+  authService!: AuthService;
 
   @Get('/activity')
   async getActivityList() {
@@ -68,6 +75,7 @@ export class Ai {
     if (!config || !prompt) {
       throw new Error('config and prompt are required');
     }
+    const openid = this.getCurrentOpenid();
     const systemPrompt = prompt;
     const requestid = randomUUID();
     const content = await this.aiService.chatWithDeepSeek(
@@ -76,6 +84,8 @@ export class Ai {
     );
     await AiSubjectStoreModel.create({
       requestid,
+      type: null,
+      openid,
       store_content: content,
     });
     return {
@@ -88,6 +98,7 @@ export class Ai {
     middleware: [VipCheckMiddleware],
   })
   async translateSubject() {
+    const openid = this.getCurrentOpenid();
     const direction = this.getTranslateDirection();
     const input = await this.getTranslateImage();
     const result = (
@@ -98,7 +109,7 @@ export class Ai {
         imageHeight: input.imageHeight,
       })
     ).map(item => this.ensureTranslationStyle(item));
-    const imageUrl = await this.uploadTranslateImage(input.dataUrl);
+    const imageUrl = await this.uploadTranslateImage(input.dataUrl, openid);
     const payload = {
       source: imageUrl,
       result,
@@ -109,6 +120,8 @@ export class Ai {
     const requestid = randomUUID();
     await AiSubjectStoreModel.create({
       requestid,
+      type: null,
+      openid,
       store_content: JSON.stringify(payload),
     });
     return {
@@ -216,7 +229,7 @@ export class Ai {
     );
   }
 
-  private async uploadTranslateImage(dataUrl: string) {
+  private async uploadTranslateImage(dataUrl: string, openid: string) {
     const match = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(
       dataUrl
     );
@@ -236,8 +249,7 @@ export class Ai {
         'image/webp': 'webp',
       }[mime] || 'jpg';
     const fileName = `translate_${Date.now()}_${randomUUID()}.${extension}`;
-    const userId = this.ctx.vipCheck?.openid || this.ctx.get('x-user-id') || '';
-    const file = buildUserOssPath(userId, fileName);
+    const file = buildUserOssPath(openid, fileName);
     const result = await this.ossService.uploadStream({
       stream: Readable.from(Buffer.from(match[2], 'base64')),
       fileName: file,
@@ -284,6 +296,186 @@ export class Ai {
     return {
       data: record.store_content,
       requestid: record.requestid,
+    };
+  }
+
+  /**
+   * 按 openid 查询该用户的 AI 生成记录。
+   * 不传 page/limit 时返回全部记录。
+   */
+  @Get('/subjects/by-openid')
+  async getSubjectsByOpenid() {
+    const query = this.ctx.query || {};
+    const openid =
+      typeof query.openid === 'string' ? query.openid.trim() : '';
+    if (!openid || openid.length > 128) {
+      throw new BusinessError(
+        'openid 必须为 1-128 个字符',
+        400,
+        'INVALID_OPENID'
+      );
+    }
+
+    const where = { openid };
+    const attributes = [
+      'id',
+      'requestid',
+      'type',
+      'openid',
+      'store_content',
+      'createdAt',
+      'updatedAt',
+    ];
+    const order: [['createdAt', 'DESC'], ['id', 'DESC']] = [
+      ['createdAt', 'DESC'],
+      ['id', 'DESC'],
+    ];
+    const paginated =
+      query.page !== undefined || query.limit !== undefined;
+
+    if (!paginated) {
+      const list = await AiSubjectStoreModel.findAll({
+        attributes,
+        where,
+        order,
+        raw: true,
+      });
+      return {
+        data: {
+          count: list.length,
+          list,
+          page: null,
+          limit: null,
+          offset: 0,
+          hasMore: false,
+        },
+      };
+    }
+
+    const page = this.normalizePositiveInteger(query.page, 1);
+    const limit = this.normalizePositiveInteger(
+      query.limit,
+      AI_SUBJECT_DEFAULT_PAGE_SIZE,
+      AI_SUBJECT_MAX_PAGE_SIZE
+    );
+    const offset = (page - 1) * limit;
+    const { count, rows } =
+      await AiSubjectStoreModel.findAndCountAll({
+        attributes,
+        where,
+        order,
+        offset,
+        limit,
+        raw: true,
+      });
+    return {
+      data: {
+        count,
+        list: rows,
+        page,
+        limit,
+        offset,
+        hasMore: offset + rows.length < count,
+      },
+    };
+  }
+
+  @Put('/subjects/:requestid/type', {
+    middleware: [VipCheckMiddleware],
+  })
+  async updateSubjectType(@Param('requestid') requestid: string) {
+    if (!requestid || requestid.length > 64) {
+      throw new BusinessError(
+        'requestid 无效',
+        400,
+        'INVALID_REQUEST_ID'
+      );
+    }
+    const rawType = this.ctx.request.body?.type;
+    const type = typeof rawType === 'string' ? rawType.trim() : '';
+    if (!type || type.length > 64) {
+      throw new BusinessError(
+        'type 必须为 1-64 个字符',
+        400,
+        'INVALID_SUBJECT_TYPE'
+      );
+    }
+    const openid = this.getCurrentOpenid();
+    const expireBefore = new Date(Date.now() - AI_SUBJECT_STORE_TTL);
+    const [affectedCount] = await AiSubjectStoreModel.update(
+      { type },
+      {
+        where: {
+          requestid,
+          openid,
+          createdAt: {
+            [Op.gte]: expireBefore,
+          },
+        },
+      }
+    );
+    if (affectedCount === 0) {
+      // MySQL 在同一类型重复写入时可能返回 0，先确认记录是否仍可更新。
+      const record = await AiSubjectStoreModel.findOne({
+        attributes: ['id'],
+        where: {
+          requestid,
+          openid,
+          createdAt: {
+            [Op.gte]: expireBefore,
+          },
+        },
+      });
+      if (!record) {
+        throw new BusinessError(
+          '记录不存在、已过期或无权更新',
+          404,
+          'AI_SUBJECT_TYPE_NOT_FOUND'
+        );
+      }
+    }
+    return {
+      data: {
+        requestid,
+        type,
+      },
+    };
+  }
+
+  /**
+   * 删除当前用户的 AI 生成记录。
+   * requestid 和 openid 必须同时匹配。
+   */
+  @Del('/subjects/:requestid')
+  async deleteSubject(@Param('requestid') requestid: string) {
+    const normalizedRequestid =
+      typeof requestid === 'string' ? requestid.trim() : '';
+    if (!normalizedRequestid || normalizedRequestid.length > 64) {
+      throw new BusinessError(
+        'requestid 无效',
+        400,
+        'INVALID_REQUEST_ID'
+      );
+    }
+    const openid = this.getCurrentOpenid();
+    const deleted = await AiSubjectStoreModel.destroy({
+      where: {
+        requestid: normalizedRequestid,
+        openid,
+      },
+    });
+    if (deleted === 0) {
+      throw new BusinessError(
+        '记录不存在或无权删除',
+        404,
+        'AI_SUBJECT_NOT_FOUND'
+      );
+    }
+    return {
+      data: {
+        requestid: normalizedRequestid,
+        deleted: true,
+      },
     };
   }
 
@@ -344,5 +536,41 @@ export class Ai {
       imageWidth: decodedImage.width,
       imageHeight: decodedImage.height,
     };
+  }
+
+  private getCurrentOpenid() {
+    let openid = String(
+      this.ctx.vipCheck?.openid || this.ctx.vipAuth?.openid || ''
+    ).trim();
+    const authorization = this.ctx.get('authorization');
+    if (!openid && authorization) {
+      const match = authorization.match(/^Bearer\s+(.+)$/i);
+      if (!match) {
+        throw new BusinessError('请先登录', 401, 'AUTH_REQUIRED');
+      }
+      openid = this.authService.verifyAccessToken(match[1].trim()).sub;
+    }
+    openid = String(
+      openid || this.ctx.userId || this.ctx.get('x-user-id') || ''
+    ).trim();
+    if (!openid || openid.length > 128) {
+      throw new BusinessError('请先登录', 401, 'AUTH_REQUIRED');
+    }
+    return openid;
+  }
+
+  private normalizePositiveInteger(
+    value: unknown,
+    fallback: number,
+    max = Number.MAX_SAFE_INTEGER
+  ) {
+    if (value === undefined || value === null || value === '') {
+      return fallback;
+    }
+    const number = Number(value);
+    if (!Number.isSafeInteger(number) || number < 1) {
+      return fallback;
+    }
+    return Math.min(number, max);
   }
 }

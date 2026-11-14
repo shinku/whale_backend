@@ -394,6 +394,8 @@ Page({
 - 小程序后台已配置 `request` 合法域名。
 - 二维码待扫码有效期由 `ADMIN_LOGIN_PENDING_TTL_SECONDS` 控制，默认 5 分钟。
 - 登录成功后的 token 有效期默认是 24 小时。
+- `token_store` 中已经过期的微信 `access_token`，以及 `adminlogin_table`
+  中已经过期的扫码/登录会话，每天凌晨 3 点由 `TokenStoreCleanupTask` 清理。
 
 如果二维码接口返回：
 

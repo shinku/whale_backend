@@ -13,8 +13,11 @@
 
 1. 用 `uuid` 生成一个唯一 `requestid`；
 2. 调用模型出题；
-3. 把结果写入 `ai_subject_store` 表（**有效期 24 小时**，过期由定时任务每小时清理）；
-4. 返回结果的同时把 `requestid` 一起返回。
+3. 把结果、当前用户 `openid` 写入 `ai_subject_store` 表，`type` 初始为 `NULL`
+   （**查询有效期 24 小时**）；
+4. 返回结果的同时把 `requestid` 一起返回；
+5. 前端拿到 `requestid` 后，可按需调用
+   [subjects-api.md](./subjects-api.md) 中的接口更新业务类型、查询或删除记录。
 
 前端拿到 `requestid` 后，可通过 `GET /api/ai/subjects?requestid=xxx` 再次取回这次的结果。
 
@@ -30,8 +33,7 @@
 
 > 路径说明：控制器使用 `@Api('/ai')` 装饰，实际前缀为 `/api`，因此对外路径是 `/api/ai/subjects`。
 > 对应源码：`src/controller/ai.ts`（`getSubjects` / `getSubjectByRequestId`）、
-> `src/service/AiService.ts`（`chatWithDeepSeek`）、`src/model/AiSubjectStoreModel.ts`（落库）、
-> `src/task/AiSubjectStoreTask.ts`（过期清理）。
+> `src/service/AiService.ts`（`chatWithDeepSeek`）、`src/model/AiSubjectStoreModel.ts`（落库）。
 
 ## 2. 请求参数
 
@@ -186,14 +188,13 @@ async function fetchSubjects(requestid) {
 | 场景                     | HTTP 状态码 | 响应体 `message`        |
 | ------------------------ | ----------- | ----------------------- |
 | 未传 `requestid`         | 500         | `requestid is required` |
-| 记录不存在（含已被清理） | 500         | `subject not found`     |
+| 记录不存在               | 500         | `subject not found`     |
 | 记录超过 24 小时         | 500         | `subject is expired`    |
 
 > 响应形态仍是 `{"status":404,"message":"..."}`（HTTP 500），判断方式与 POST 一致。
-> 记录被定时任务清理后（最多 1 小时延迟），查询会从 `subject is expired` 变成 `subject not found`，
-> 前端对这两种情况做同样的「已过期/不存在」处理即可。
+> 前端对「已过期/不存在」做同样的处理即可。
 
-## 6. 数据存储与清理
+## 6. 数据存储与有效期
 
 ### 6.1 表结构 `ai_subject_store`
 
@@ -201,20 +202,20 @@ async function fetchSubjects(requestid) {
 | --------------- | --------------------- | ------------------------------------------ |
 | `id`            | int，自增主键         | 记录 id                                    |
 | `requestid`     | varchar(64)，**索引** | 接口返回给前端的唯一请求 id（uuid）        |
+| `type`          | varchar(64)，可空     | 业务类型，生成后由更新接口写入             |
+| `openid`        | varchar(128)，可空    | 创建用户 openid，由服务端自动获取          |
 | `store_content` | text                  | 出题或图片翻译结果（翻译存 OSS URL）       |
 | `createdAt`     | datetime              | 入库时间，sequelize 自动维护，用于过期判断 |
 | `updatedAt`     | datetime              | 更新时间，sequelize 自动维护               |
 
 唯一索引：`idx_ai_subject_store_requestid`（`requestid`）。
+普通索引：`idx_ai_subject_store_openid_created`（`openid`, `createdAt`）。
 
-### 6.2 有效期与清理
+### 6.2 有效期
 
 - **有效期 24 小时**：超过 24 小时的记录，查询接口会按 `subject is expired` 处理。
-- **定时清理**：`AiSubjectStoreTask` 每小时整点执行一次（cron `0 0 * * * *`），
-  删除 `createdAt` 早于「当前时间 − 24 小时」的记录，并打印 `[aiSubjectStore] 清理过期出题结果条数 N`。
-- **集群去重**：pm2 cluster 下只有 0 号实例会真正执行删除（与 `EduNewsTask` 一致）。
-- 因此一条记录从过期到被真正删除，最多有约 1 小时的窗口期；这段时间内查询接口返回
-  `subject is expired`，不等于「不存在」。
+- **不再定时物理清理**：`AiSubjectStoreTask` 已删除，过期记录会保留在数据库中。
+- 过期判断只依赖 `createdAt` 和 `AI_SUBJECT_STORE_TTL`，不依赖定时任务。
 
 ## 7. 模型参数（后端固定，不可通过本接口传入）
 
@@ -255,3 +256,6 @@ async function fetchSubjects(requestid) {
 | `POST /api/ai/activity`              | 老接口，按 `actId` 出题                      |
 
 `GET /api/ai/activity` 与 `POST /api/ai/activity` 详见 [`prddoc/ai-activity-api.md`](./ai-activity-api.md)。
+
+按 openid 查询记录、更新记录类型和删除记录详见
+[`prddoc/subjects-api.md`](./subjects-api.md)。
