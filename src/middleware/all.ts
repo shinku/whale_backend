@@ -41,8 +41,13 @@ export class AllMiddleware implements IMiddleware {
           (e?.name === 'BusinessError' ? 400 : 500);
         this.logError(ctx, e, status);
         ctx.status = status;
-        const message =
-          status >= 500 ? '服务器内部错误' : e?.message || '请求失败';
+        const isBusinessError = e?.name === 'BusinessError';
+        const message = isBusinessError
+          ? e?.message || '请求失败'
+          : status >= 500
+          ? '服务器内部错误'
+          : e?.message || '请求失败';
+        console.log(e.stack)
         if (isWechatPayNotify) {
           ctx.status = status >= 500 ? status : 500;
           ctx.body = {
@@ -58,6 +63,7 @@ export class AllMiddleware implements IMiddleware {
         ctx.body = {
           status,
           message,
+          ...(isBusinessError && e?.code ? { code: e.code } : {}),
         };
       }
     };

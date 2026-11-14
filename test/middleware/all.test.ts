@@ -53,6 +53,37 @@ describe('AllMiddleware error output', () => {
     expect(ctx.body).toEqual({
       status: 400,
       message: '请求参数错误',
+      code: 'INVALID_REQUEST',
+    });
+  });
+
+  it('exposes safe BusinessError messages on 5xx responses', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const middleware = new AllMiddleware();
+    const handler = middleware.resolve();
+    const ctx = {
+      path: '/api/file/expend_2_file',
+      method: 'POST',
+      request: { body: {} },
+      query: {},
+      set: jest.fn(),
+      body: undefined,
+      status: 200,
+    } as any;
+
+    await handler(ctx, async () => {
+      throw new BusinessError(
+        '读取第 1 张图片失败：NoSuchKey',
+        502,
+        'EXPEND_IMAGE_READ_FAILED'
+      );
+    });
+
+    expect(ctx.status).toBe(502);
+    expect(ctx.body).toEqual({
+      status: 502,
+      message: '读取第 1 张图片失败：NoSuchKey',
+      code: 'EXPEND_IMAGE_READ_FAILED',
     });
   });
 

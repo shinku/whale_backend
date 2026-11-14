@@ -140,7 +140,7 @@ const fileName = await uploadBase64Image(base64);
 
 ```js
 const fileUrl = `https://fms.whalepea.com/${fileName}`; // 直链
-// 或走后端跳转接口： GET /api/file/get/:bucketname/:filename
+// 或走后端跳转接口： GET /api/file/get/:bucketname/:openid/:filename
 const jumpUrl = `/api/file/get/${fileName}`; // => 302 跳转到 fms.whalepea.com
 ```
 
@@ -187,4 +187,4 @@ const jumpUrl = `/api/file/get/${fileName}`; // => 302 跳转到 fms.whalepea.co
 - `POST /api/file/expend_2_file`：图片地址（`file_urls`）→ PDF / Word，支持 `to_type=pdf|docx`。
 - `POST /api/file/upload`：multipart 文件上传（`@Files`），与本接口功能相近但入参是文件流，
   详见 [`prddoc/file-upload-api.md`](./file-upload-api.md)。
-- `GET /api/file/get/:bucketname/:filename`：文件跳转接口，302 到 `https://fms.whalepea.com`。
+- `GET /api/file/get/:bucketname/:openid/:filename`：文件跳转接口，302 到 `https://fms.whalepea.com`。

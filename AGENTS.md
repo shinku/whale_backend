@@ -2,6 +2,12 @@
 
 本仓库对 AI 编码助手的约定。
 
+## Coding rules
+
+- **修改代码后禁止执行 `npm run dev`**。dev server 默认负责自动编译和热更新，改完代码后直接等待并验证。
+- 不要为了“确认修改生效”而重复启动 dev server；先使用只读端口检查和接口请求确认状态。
+- 如果 dev server 未运行，也不要自行执行 `npm run dev`，先排查并告知用户。
+
 ## dev server 默认已经在跑，改完代码不要重复 `npm run dev`
 
 `npm run dev`（= `node dev.js`）会一次拉起两个带 watch 的进程：
@@ -20,7 +26,8 @@ lsof -nP -iTCP:3000 -sTCP:LISTEN   # 前端
 curl -s -o /dev/null -w "%{http_code}\n" --max-time 5 http://127.0.0.1:7001/
 ```
 
-有监听 / 返回 200 就说明已经在跑。只有当端口没人监听（watch 进程真的挂了）时才手动起一次。
+有监听 / 返回 200 就说明已经在跑。即使端口没人监听，也不要执行 `npm run dev`；
+先只读排查原因并告知用户。
 
 ## 验证、排查一律在内存里跑，不要新建临时脚本文件
 

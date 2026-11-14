@@ -1,5 +1,6 @@
 import { Config, Inject, Provide } from '@midwayjs/core';
 import axios from 'axios';
+import { BusinessError } from '../core/errors';
 import { base64ToBuffer } from '../controller/file';
 import { OssService } from './OssService';
 
@@ -29,6 +30,19 @@ const TI_CODE_MAP = {
 export const getCodeMessage = (code: string) => {
   return  TI_CODE_MAP[code as keyof typeof TI_CODE_MAP] || '';
 };
+
+export function getUpstreamErrorMessage(error: any) {
+  const responseData = error?.response?.data;
+  return (
+    responseData?.message ||
+    responseData?.msg ||
+    (responseData?.code !== undefined
+      ? `code=${responseData.code}`
+      : '') ||
+    error?.message ||
+    String(error || '未知错误')
+  );
+}
 
 export const IMAGE_HANDLE_APIS = {
   /**
@@ -169,8 +183,24 @@ export class ImageService {
   async tiImageToPdf(files: string[]) {
     // 读取文件，并转换为base64
     const base64List = await Promise.all(
-      files.map(async file => {
-        const buffer = await this.ossService.getFile(file, 'buffer');
+      files.map(async (file, index) => {
+        let buffer: any;
+        try {
+          buffer = await this.ossService.getFile(file, 'buffer');
+        } catch (error) {
+          throw new BusinessError(
+            `读取第 ${index + 1} 张图片失败：${getUpstreamErrorMessage(error)}`,
+            502,
+            'EXPEND_IMAGE_READ_FAILED'
+          );
+        }
+        if (!buffer?.content) {
+          throw new BusinessError(
+            `读取第 ${index + 1} 张图片失败：OSS 返回内容为空`,
+            502,
+            'EXPEND_IMAGE_EMPTY'
+          );
+        }
         return buffer.content.toString('base64');
       })
     );
@@ -187,20 +217,44 @@ export class ImageService {
     const files = base64List.map(item =>
       item.replace(/^data:[\w.+-]+\/[\w.+-]+;base64,/, '')
     );
-    const result = await axios.post(
-      IMAGE_HANDLE_APIS.img_to_pdf,
-      {
-        files,
-      },
-      {
-        headers: this.decorHeader({
-          'Content-Type': 'application/json',
-        }),
-        responseType: 'json',
-      }
-    );
+    let result;
+    try {
+      result = await axios.post(
+        IMAGE_HANDLE_APIS.img_to_pdf,
+        {
+          files,
+        },
+        {
+          headers: this.decorHeader({
+            'Content-Type': 'application/json',
+          }),
+          responseType: 'json',
+        }
+      );
+    } catch (error) {
+      throw new BusinessError(
+        `图片转PDF服务请求失败：${getUpstreamErrorMessage(error)}`,
+        502,
+        'IMAGE_TO_PDF_REQUEST_FAILED'
+      );
+    }
     if (result.data.code !== 200) {
-      throw new Error(getCodeMessage(result.data.code) || '图片转PDF失败');
+      throw new BusinessError(
+        `图片转PDF失败：${
+          getCodeMessage(result.data.code) ||
+          result.data.message ||
+          `code=${result.data.code}`
+        }`,
+        502,
+        'IMAGE_TO_PDF_FAILED'
+      );
+    }
+    if (!result.data.result) {
+      throw new BusinessError(
+        '图片转PDF失败：上游未返回 PDF 内容',
+        502,
+        'IMAGE_TO_PDF_EMPTY'
+      );
     }
 
     const stream = base64ToBuffer(result.data.result);

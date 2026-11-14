@@ -3,6 +3,7 @@ import { Context } from 'egg';
 import { Readable } from 'stream';
 import { LANE } from '../core/enums';
 import { BusinessError } from '../core/errors';
+import { VipCheckMiddleware } from '../middleware/vipCheck';
 import {
   LearningAgentService,
   validateLearningAgentInput,
@@ -22,9 +23,12 @@ export class AiAgentController {
   @Inject()
   userService!: UserService;
 
-  @Post('/chat')
+  @Post('/chat', {
+    middleware: [VipCheckMiddleware],
+  })
   async chat() {
-    const openid = this.ctx.get('x-user-id');
+    const openid =
+      this.ctx.vipCheck?.openid || this.ctx.get('x-user-id');
     if (!openid) {
       throw new BusinessError('请先登录', 401, 'AUTH_REQUIRED');
     }
@@ -44,9 +48,6 @@ export class AiAgentController {
       existing
     );
     session.user_orinted = userOrinted;
-    console.log({
-      userOrinted: this.ctx.session
-    })
     this.ctx.status = 200;
     this.ctx.type = 'text/event-stream; charset=utf-8';
     this.ctx.set('Cache-Control', 'no-cache, no-transform');

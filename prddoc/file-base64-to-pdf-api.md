@@ -138,7 +138,7 @@ const fileName = await imagesToPdf(list);
 
 ```js
 const fileUrl = `https://fms.whalepea.com/${fileName}`; // 直链
-// 或走后端跳转接口： GET /api/file/get/:bucketname/:filename
+// 或走后端跳转接口： GET /api/file/get/:bucketname/:openid/:filename
 const jumpUrl = `/api/file/get/${fileName}`; // => 302 跳转到 fms.whalepea.com
 ```
 
@@ -186,5 +186,5 @@ const jumpUrl = `/api/file/get/${fileName}`; // => 302 跳转到 fms.whalepea.co
 ## 7. 相关接口
 
 - `POST /api/file/expend_2_file`：图片地址（`file_urls`）→ PDF / Word，支持 `to_type=pdf|docx`。
-- `GET /api/file/get/:bucketname/:filename`：文件跳转接口，302 到 `https://fms.whalepea.com`。
+- `GET /api/file/get/:bucketname/:openid/:filename`：文件跳转接口，302 到 `https://fms.whalepea.com`。
 - `POST /api/file/text_2_word`：文本 → Word。

@@ -130,9 +130,17 @@ export class FileController {
     @Param('bucketname') bucketname: string
   ) {
     this.ctx.redirect(`https://fms.whalepea.com/${bucketname}/${filename}`);
-    //return await axios.get(
-    //  `https://fms.whalepea.com/${bucketname}/${filename}`
-    //);
+  }
+
+  @Get('/get/:bucketname/:openid/:filename')
+  async accessUserFile(
+    @Param('bucketname') bucketname: string,
+    @Param('openid') openid: string,
+    @Param('filename') filename: string
+  ) {
+    this.ctx.redirect(
+      `https://fms.whalepea.com/${bucketname}/${openid}/${filename}`
+    );
   }
 
   @Config('outputDir')
@@ -425,24 +433,47 @@ export class FileController {
      */
     const fileUrls = this.ctx.request.body.file_urls;
     const to_type = this.ctx.request.body.to_type || 'pdf';
-    if (!fileUrls || fileUrls.length === 0) {
-      throw new Error('file_urls is empty');
+    if (
+      !Array.isArray(fileUrls) ||
+      fileUrls.length === 0 ||
+      fileUrls.some(fileUrl => typeof fileUrl !== 'string' || !fileUrl.trim())
+    ) {
+      throw new BusinessError(
+        'file_urls 必须是非空图片地址数组',
+        400,
+        'EXPEND_FILE_URLS_INVALID'
+      );
     }
     if (!['pdf', 'docx'].includes(to_type)) {
-      throw new Error('to_type is not support');
+      throw new BusinessError(
+        'to_type 仅支持 pdf 或 docx',
+        400,
+        'EXPEND_TO_TYPE_INVALID'
+      );
     }
     switch (to_type) {
       case 'pdf': {
+        console.log({fileUrls});
         const stream = await this.imageService.tiImageToPdf(fileUrls);
         const fileName = `${Date.now()}_${Math.random()
           .toString(36)
           .slice(2, 8)}.pdf`;
         const file = buildUserOssPath(userId, fileName);
-        await this.ossService.uploadStream({
+        
+
+        const uploaded = await this.ossService.uploadStream({
           stream: Stream.Readable.from(stream),
           fileName: file,
           forbidOverride: 'true',
         });
+        if (!uploaded) {
+          throw new BusinessError(
+            '生成的 PDF 上传 OSS 失败',
+            502,
+            'EXPEND_PDF_UPLOAD_FAILED'
+          );
+        }
+        console.log({file});
         return file;
       }
       case 'docx': {

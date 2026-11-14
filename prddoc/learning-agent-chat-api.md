@@ -10,13 +10,15 @@
 | 请求格式 | `application/json`                          |
 | 返回格式 | `text/event-stream; charset=utf-8`          |
 | 用户身份 | `x-user-id: <openid>`                       |
+| 会员校验 | `VipCheckMiddleware`；由 `vipCheckEnabled` 控制是否启用 |
 | 可选分组 | `x-lane: whale`，默认 `whale`               |
 | 超时时间 | 服务端最长约 5 分钟                         |
 | 输出格式 | execution、answer 为 Markdown                    |
 
-当前版本只接受 `x-user-id`，并会查询用户表校验 openid 是否有效；不接受
-`x-openid` 作为替代字段。后续切换 token 或网关注入身份时会统一调整这一层验证。
-生产环境中仍应确保 `x-user-id` 由可信网关写入，不能直接采用浏览器用户任意填写的值。
+当前版本会查询用户表校验 openid 是否有效；不接受 `x-openid` 作为替代字段。
+VIP 校验开启时优先使用 `Authorization: Bearer <accessToken>` 识别用户，并兼容
+`x-user-id`；VIP 校验关闭时仍使用 `x-user-id`。生产环境中应确保 `x-user-id`
+由可信网关写入，不能直接采用浏览器用户任意填写的值。
 
 ## 2. 请求
 
@@ -128,6 +130,18 @@ data: {"type":"error","status":500,"code":"AGENT_EXECUTION_FAILED","message":"�
   "message": "请先登录"
 }
 ```
+
+VIP 校验开启且会员已过期时，建流前返回：
+
+```json
+{
+  "status": 403,
+  "message": "当前会员已过期，请先续费"
+}
+```
+
+业务错误码为 `VIP_REQUIRED`。该中间件是否实际拦截由 `/config/extra_config.json`
+中的 `vipCheckEnabled` 控制；关闭时 AI Chat 只校验登录用户是否存在。
 
 ## 4. React 流式请求示例
 
