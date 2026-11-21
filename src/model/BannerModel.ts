@@ -47,6 +47,40 @@ export class BannerModel extends Model {
   })
   name!: string;
 
+  @Column({
+    type: DataType.TEXT,
+    allowNull: true,
+    comment: '具体活动信息描述',
+  })
+  desc?: string;
+
+  @Default(0)
+  @Column({
+    type: DataType.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+    comment: 'icon 栏目排序',
+  })
+  iconIndex!: number;
+
+  @Default(0)
+  @Column({
+    type: DataType.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+    comment: 'innerPage 栏目排序',
+  })
+  innerPageIndex!: number;
+
+  @Default(0)
+  @Column({
+    type: DataType.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+    comment: 'banner 栏目排序',
+  })
+  bannerIndex!: number;
+
   @Index
   @Default('normal')
   @Column({

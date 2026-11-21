@@ -16,6 +16,19 @@ SET NAMES utf8mb4;
 -- 1. 旧表兼容变更
 -- ---------------------------------------------------------------------------
 
+-- banner 增加具体活动信息描述。历史数据保持 NULL，不做强制回填。
+ALTER TABLE `banner`
+  ADD COLUMN `desc` text DEFAULT NULL
+    COMMENT '具体活动信息描述' AFTER `name`;
+
+ALTER TABLE `banner`
+  ADD COLUMN `iconIndex` int NOT NULL DEFAULT 0
+    COMMENT 'icon 栏目排序' AFTER `desc`,
+  ADD COLUMN `innerPageIndex` int NOT NULL DEFAULT 0
+    COMMENT 'innerPage 栏目排序' AFTER `iconIndex`,
+  ADD COLUMN `bannerIndex` int NOT NULL DEFAULT 0
+    COMMENT 'banner 栏目排序' AFTER `innerPageIndex`;
+
 -- ---------------------------------------------------------------------------
 -- 2. 新增表
 -- ---------------------------------------------------------------------------

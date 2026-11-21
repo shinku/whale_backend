@@ -14,6 +14,11 @@
 | 返回格式     | `text/event-stream; charset=utf-8`（SSE）        |
 | 调用时长     | 依赖模型识别，可能超过 60 秒                     |
 
+接口也支持 `multipart/form-data`，上传文件字段使用 `file`。如果调用方需要实时处理 SSE
+分块，H5 可将 `File` 放入 `FormData` 直接 `fetch`；小程序端应使用
+`wx.request({ enableChunked: true })` 并传图片 URL。multipart 与 JSON 两种入口的对比见
+[`file-upload-non-conversion-api.md`](./file-upload-non-conversion-api.md)。
+
 接口是单图、无状态调用：一次请求只提交一张图片，服务端不保存批改记录。多页作业需要逐页调用。
 
 每个 VIP 用户每天有调用次数上限，默认 5 次，可通过服务端

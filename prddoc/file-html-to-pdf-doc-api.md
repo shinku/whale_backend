@@ -166,7 +166,7 @@ async function htmlToDoc(html, toStrategy = 'regural') {
 
 ```js
 const fileUrl = `https://fms.whalepea.com/${fileName}`; // 直链
-const jumpUrl = `/api/file/get/${fileName}`; // 例如 /api/file/get/pub/<openid>/<filename>
+const fileUrl = `/api/file/get/${fileName}`; // 后端读取 OSS 后直接返回文件流
 ```
 
 > 提示：`data` 已经带 `pub/` 前缀，拼接直链时不要再额外加目录。
@@ -231,4 +231,4 @@ const jumpUrl = `/api/file/get/${fileName}`; // 例如 /api/file/get/pub/<openid
 - `POST /api/file/base64_to_pdf`：图片 base64 数组 → PDF，见 [`prddoc/file-base64-to-pdf-api.md`](./file-base64-to-pdf-api.md)。
 - `POST /api/file/base64_to_word`：单张图片 base64 → Word，见 [`prddoc/file-base64-to-word-api.md`](./file-base64-to-word-api.md)。
 - `POST /api/file/text_2_word`：文本 → Word。
-- `GET /api/file/get/:bucketname/:openid/:filename`：文件跳转接口，302 到 `https://fms.whalepea.com`。
+- `GET /api/file/get/:bucketname/:openid/:filename`：从 OSS 读取文件并直接返回文件流。

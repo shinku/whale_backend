@@ -138,9 +138,21 @@ export class FileController {
     @Param('openid') openid: string,
     @Param('filename') filename: string
   ) {
-    this.ctx.redirect(
-      `https://fms.whalepea.com/${bucketname}/${openid}/${filename}`
-    );
+    const objectKey = `${bucketname}/${openid}/${filename}`;
+    const result = await this.ossService.getFile(objectKey, 'buffer');
+    const content = result?.content;
+    if (!content) {
+      throw new BusinessError(
+        '读取 OSS 文件失败：内容为空',
+        404,
+        'OSS_FILE_NOT_FOUND'
+      );
+    }
+    const contentType = (result.res as any)?.headers?.['content-type'] ;
+    this.ctx.type = contentType || 'application/octet-stream';
+    this.ctx.set('Content-Length', String(content.length));
+    this.ctx.set('Cache-Control', 'public, max-age=3600');
+    return Stream.Readable.from(content);
   }
 
   @Config('outputDir')
