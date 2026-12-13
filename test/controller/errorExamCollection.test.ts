@@ -1,31 +1,23 @@
 import { ErrorCollectController } from '../../src/controller/error_collect';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 
-const outputDir = mkdtempSync(join(tmpdir(), 'error-collect-test-'));
+const OSS_PUBLIC_DOMAIN = 'https://fms.whalepea.com';
 
 function createController(body: Record<string, any> = {}) {
   const controller = new ErrorCollectController();
-  controller.outputDir = outputDir;
   controller.ctx = {
     request: { body },
     get: jest.fn((name: string) =>
       name === 'x-user-id' ? 'openid-1' : undefined
     ),
   } as any;
+  controller.ossService = {
+    mainDomain: OSS_PUBLIC_DOMAIN,
+    uploadStream: jest.fn().mockResolvedValue({}),
+  } as any;
   return controller;
 }
 
 describe('ErrorCollectController', () => {
-  beforeEach(() => {
-    rmSync(join(outputDir, 'temp'), { recursive: true, force: true });
-  });
-
-  afterAll(() => {
-    rmSync(outputDir, { recursive: true, force: true });
-  });
-
   it('uses the corrected image for erasure and detection', async () => {
     const source = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
     const corrected = Buffer.from('corrected-image');
@@ -96,13 +88,17 @@ describe('ErrorCollectController', () => {
           cropped_height: 1100,
           position: [10, 10, 790, 10, 790, 1090, 10, 1090],
           angle: 0,
-          file: expect.stringMatching(/^temp\/error_collect_.*\.jpg$/),
+          file: expect.stringMatching(
+            /^https:\/\/fms\.whalepea\.com\/pub\/openid-1\/error_collect_corrected_.*\.jpg$/
+          ),
         },
         eraser: {
           code: 0,
           message: 'success',
           result: {
-            image: 'erased-image-base64',
+            image: expect.stringMatching(
+              /^https:\/\/fms\.whalepea\.com\/pub\/openid-1\/error_collect_erased_.*\.jpg$/
+            ),
           },
         },
         detection: detection.data,
@@ -118,12 +114,17 @@ describe('ErrorCollectController', () => {
     expect(controller.imageService.eraserHandWriteImage).toHaveBeenCalledWith(
       corrected
     );
-    const savedFiles = readdirSync(join(outputDir, 'temp'));
-    expect(savedFiles).toHaveLength(1);
-    expect(savedFiles[0]).toMatch(/^error_collect_.*\.jpg$/);
+    expect(controller.ossService.uploadStream).toHaveBeenCalledTimes(2);
     expect(
-      readFileSync(join(outputDir, 'temp', savedFiles[0])).equals(corrected)
-    ).toBe(true);
+      (controller.ossService.uploadStream as jest.Mock).mock.calls.map(
+        ([option]) => option.fileName
+      )
+    ).toEqual([
+      expect.stringMatching(
+        /^pub\/openid-1\/error_collect_corrected_.*\.jpg$/
+      ),
+      expect.stringMatching(/^pub\/openid-1\/error_collect_erased_.*\.jpg$/),
+    ]);
     expect(controller.errorCollectService.collect).toHaveBeenCalledWith(
       corrected.toString('base64')
     );
@@ -190,7 +191,11 @@ describe('ErrorCollectController', () => {
       data: {
         eraser: {
           code: 0,
-          result: { image: 'erased-image-base64' },
+          result: {
+            image: expect.stringMatching(
+              /^https:\/\/fms\.whalepea\.com\/pub\/openid-1\/error_collect_erased_.*\.jpg$/
+            ),
+          },
         },
         detection: { structure_result: [] },
       },

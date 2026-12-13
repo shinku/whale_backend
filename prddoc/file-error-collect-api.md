@@ -164,13 +164,13 @@ x-user-id: <当前用户 openid>
       "cropped_height": 1100,
       "position": [10, 10, 790, 10, 790, 1090, 10, 1090],
       "angle": 0,
-      "file": "temp/error_collect_1763952000000_ab12cd34.jpg"
+      "file": "https://fms.whalepea.com/pub/openid-1/error_collect_corrected_1763952000000_ab12cd34.jpg"
     },
     "eraser": {
       "code": 0,
       "message": "success",
       "result": {
-        "image": "data:image/jpeg;base64,..."
+        "image": "https://fms.whalepea.com/pub/openid-1/error_collect_erased_1763952000000_ef56gh78.jpg"
       }
     },
     "detection": {
@@ -199,10 +199,10 @@ x-user-id: <当前用户 openid>
 | `message` | `string` | 成功时为 `success` |
 | `requestId` | `string` | 第三方题目检测请求 ID，可能不存在 |
 | `data.correction` | `object` | 切边矫正结果 |
-| `data.correction.file` | `string` | 服务端临时矫正图片相对路径 |
+| `data.correction.file` | `string` | 矫正后图片的 OSS 公网地址 |
 | `data.correction.position` | `number[]` | 切边四边形坐标，共 8 个数字 |
 | `data.eraser` | `object` | 手写擦除结果 |
-| `data.eraser.result.image` | `string` | 擦除后的图片 Base64 |
+| `data.eraser.result.image` | `string` | 擦除后图片的 OSS 公网地址 |
 | `data.detection` | `object` | 题目检测结果 |
 | `data.detection.structure_result` | `DetectionItem[]` | 题目和错题区域 |
 | `DetectionItem.block_type` | `string` | `wrong_question` 表示错题 |

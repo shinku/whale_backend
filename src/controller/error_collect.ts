@@ -1,7 +1,7 @@
-import { Config, Get, Inject, Param, Post, Provide, Put } from '@midwayjs/core';
+import { Get, Inject, Param, Post, Provide, Put } from '@midwayjs/core';
+import { randomUUID } from 'crypto';
 import { Context } from 'egg';
-import { mkdir, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { Readable } from 'stream';
 import { BusinessError } from '../core/errors';
 import { VipCheckMiddleware } from '../middleware/vipCheck';
 import {
@@ -10,6 +10,8 @@ import {
 } from '../service/ErrorCollectService';
 import { ErrorExamCollectionService } from '../service/ErrorExamCollectionService';
 import { getCodeMessage, ImageService } from '../service/ImageService';
+import { OssService } from '../service/OssService';
+import { buildUserOssPath } from '../service/utils/file';
 import Api from './api/Api';
 
 function base64ToBuffer(base64String: string) {
@@ -31,8 +33,8 @@ export class ErrorCollectController {
   @Inject()
   errorExamCollectionService!: ErrorExamCollectionService;
 
-  @Config('outputDir')
-  outputDir!: string;
+  @Inject()
+  ossService!: OssService;
 
   /**
    * 图片矫正、擦除手写后调用天壤智能试卷题目检测。
@@ -44,7 +46,7 @@ export class ErrorCollectController {
     middleware: [VipCheckMiddleware],
   })
   async errorCollect() {
-    this.requireUserId();
+    const userId = this.requireUserId();
     const body = this.ctx.request.body || {};
     const normalizedMediaId = normalizeErrorCollectMediaId(body.media_id);
 
@@ -75,12 +77,28 @@ export class ErrorCollectController {
     }
 
     const corrected = base64ToBuffer(correctedBase64);
-    const correctedFile = await this.saveCorrectedErrorCollectImage(corrected);
     const correctedMediaId = corrected.toString('base64');
-    const [eraserResult, collectResult] = await Promise.all([
+    const [eraserResult, collectResult, correctedFile] = await Promise.all([
       this.imageService.eraserHandWriteImage(corrected),
       this.errorCollectService.collect(correctedMediaId),
+      this.saveCorrectedErrorCollectImage(corrected, userId),
     ]);
+    let eraser = eraserResult.data;
+    const erasedBase64 = eraser?.result?.image;
+    if (typeof erasedBase64 === 'string' && erasedBase64) {
+      const erasedFile = await this.uploadErrorCollectImage(
+        base64ToBuffer(erasedBase64),
+        userId,
+        'error_collect_erased'
+      );
+      eraser = {
+        ...eraser,
+        result: {
+          ...eraser.result,
+          image: erasedFile,
+        },
+      };
+    }
     return {
       code: collectResult.code,
       message: collectResult.message,
@@ -95,7 +113,7 @@ export class ErrorCollectController {
           angle: enhancedImage.angle,
           file: correctedFile,
         },
-        eraser: eraserResult.data,
+        eraser,
         detection: collectResult.data,
       },
     };
@@ -209,16 +227,39 @@ export class ErrorCollectController {
     return userId;
   }
 
-  private async saveCorrectedErrorCollectImage(image: Buffer) {
-    const tempDir = join(
-      this.outputDir || join(process.cwd(), 'output'),
-      'temp'
+  private async saveCorrectedErrorCollectImage(
+    image: Buffer,
+    userId: string
+  ) {
+    return this.uploadErrorCollectImage(
+      image,
+      userId,
+      'error_collect_corrected'
     );
-    await mkdir(tempDir, { recursive: true });
-    const filename = `error_collect_${Date.now()}_${Math.random()
-      .toString(36)
-      .slice(2, 10)}.jpg`;
-    await writeFile(join(tempDir, filename), image);
-    return `temp/${filename}`;
+  }
+
+  private async uploadErrorCollectImage(
+    image: Buffer,
+    userId: string,
+    prefix: string
+  ) {
+    const filename = `${prefix}_${Date.now()}_${randomUUID()}.jpg`;
+    const file = buildUserOssPath(userId, filename);
+    const uploaded = await this.ossService.uploadStream({
+      stream: Readable.from(image),
+      fileName: file,
+      forbidOverride: 'true',
+    });
+    if (!uploaded) {
+      throw new BusinessError(
+        '错题处理图片上传 OSS 失败',
+        502,
+        'ERROR_COLLECT_IMAGE_UPLOAD_FAILED'
+      );
+    }
+    return `${this.ossService.mainDomain.replace(
+      /\/+$/,
+      ''
+    )}/${file.replace(/^\/+/, '')}`;
   }
 }
