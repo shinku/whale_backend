@@ -1,7 +1,13 @@
-import { FileController } from '../../src/controller/file';
+import { ErrorCollectController } from '../../src/controller/error_collect';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+
+const outputDir = mkdtempSync(join(tmpdir(), 'error-collect-test-'));
 
 function createController(body: Record<string, any> = {}) {
-  const controller = new FileController();
+  const controller = new ErrorCollectController();
+  controller.outputDir = outputDir;
   controller.ctx = {
     request: { body },
     get: jest.fn((name: string) =>
@@ -11,68 +17,341 @@ function createController(body: Record<string, any> = {}) {
   return controller;
 }
 
-describe('FileController error exam collection', () => {
-  it('returns the persisted collection with the detection result', async () => {
-    const controller = createController({ media_id: 'image-base64' });
+describe('ErrorCollectController', () => {
+  beforeEach(() => {
+    rmSync(join(outputDir, 'temp'), { recursive: true, force: true });
+  });
+
+  afterAll(() => {
+    rmSync(outputDir, { recursive: true, force: true });
+  });
+
+  it('uses the corrected image for erasure and detection', async () => {
+    const source = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+    const corrected = Buffer.from('corrected-image');
+    const controller = createController({
+      media_id: `data:image/jpeg;base64,${source.toString('base64')}`,
+    });
+    const detection = {
+      code: 0,
+      message: 'success',
+      requestId: 'detect-request-1',
+      data: {
+        width: 1000,
+        height: 1400,
+        structure_result: [
+          {
+            block_type: 'wrong_question',
+            location: [1, 2, 3, 4, 5, 6, 7, 8],
+          },
+        ],
+      },
+    };
+    controller.imageService = {
+      cropEnhanceImage: jest.fn().mockResolvedValue({
+        data: {
+          code: 200,
+          result: {
+            origin_width: 920,
+            origin_height: 1216,
+            image_list: [
+              {
+                image: corrected.toString('base64'),
+                cropped_width: 800,
+                cropped_height: 1100,
+                position: [10, 10, 790, 10, 790, 1090, 10, 1090],
+                angle: 0,
+              },
+            ],
+          },
+        },
+      }),
+      eraserHandWriteImage: jest.fn().mockResolvedValue({
+        data: {
+          code: 0,
+          message: 'success',
+          result: {
+            image: 'erased-image-base64',
+          },
+        },
+      }),
+    } as any;
+    controller.errorCollectService = {
+      collect: jest.fn().mockResolvedValue(detection),
+    } as any;
+    const createFromDetection = jest.fn();
+    controller.errorExamCollectionService = {
+      createFromDetection,
+    } as any;
+
+    await expect(controller.errorCollect()).resolves.toEqual({
+      code: 0,
+      message: 'success',
+      requestId: 'detect-request-1',
+      data: {
+        correction: {
+          origin_width: 920,
+          origin_height: 1216,
+          cropped_width: 800,
+          cropped_height: 1100,
+          position: [10, 10, 790, 10, 790, 1090, 10, 1090],
+          angle: 0,
+          file: expect.stringMatching(/^temp\/error_collect_.*\.jpg$/),
+        },
+        eraser: {
+          code: 0,
+          message: 'success',
+          result: {
+            image: 'erased-image-base64',
+          },
+        },
+        detection: detection.data,
+      },
+    });
+    expect(controller.imageService.cropEnhanceImage).toHaveBeenCalledWith(
+      source,
+      {
+        correct_direction: 1,
+        jpeg_quality: 90,
+      }
+    );
+    expect(controller.imageService.eraserHandWriteImage).toHaveBeenCalledWith(
+      corrected
+    );
+    const savedFiles = readdirSync(join(outputDir, 'temp'));
+    expect(savedFiles).toHaveLength(1);
+    expect(savedFiles[0]).toMatch(/^error_collect_.*\.jpg$/);
+    expect(
+      readFileSync(join(outputDir, 'temp', savedFiles[0])).equals(corrected)
+    ).toBe(true);
+    expect(controller.errorCollectService.collect).toHaveBeenCalledWith(
+      corrected.toString('base64')
+    );
+    expect(createFromDetection).not.toHaveBeenCalled();
+  });
+
+  it('starts handwriting erasure and detection without waiting for each other', async () => {
+    const source = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+    const corrected = Buffer.from('corrected-image');
+    const controller = createController({
+      media_id: source.toString('base64'),
+    });
+    let resolveEraser: (value: any) => void;
+    let resolveCollect: (value: any) => void;
+    const eraserPending = new Promise(resolve => {
+      resolveEraser = resolve;
+    });
+    const collectPending = new Promise(resolve => {
+      resolveCollect = resolve;
+    });
+    controller.imageService = {
+      cropEnhanceImage: jest.fn().mockResolvedValue({
+        data: {
+          code: 200,
+          result: {
+            image_list: [{ image: corrected.toString('base64') }],
+          },
+        },
+      }),
+      eraserHandWriteImage: jest.fn().mockReturnValue(eraserPending),
+    } as any;
+    controller.errorCollectService = {
+      collect: jest.fn().mockReturnValue(collectPending),
+    } as any;
+
+    const resultPending = controller.errorCollect();
+    for (
+      let attempt = 0;
+      attempt < 50 &&
+      !(controller.imageService.eraserHandWriteImage as jest.Mock).mock.calls
+        .length;
+      attempt += 1
+    ) {
+      await new Promise(resolve => setTimeout(resolve, 2));
+    }
+
+    expect(controller.imageService.eraserHandWriteImage).toHaveBeenCalledWith(
+      corrected
+    );
+    expect(controller.errorCollectService.collect).toHaveBeenCalledWith(
+      corrected.toString('base64')
+    );
+
+    resolveEraser({
+      data: { code: 0, result: { image: 'erased-image-base64' } },
+    });
+    resolveCollect({
+      code: 0,
+      message: 'success',
+      data: { structure_result: [] },
+    });
+    await expect(resultPending).resolves.toMatchObject({
+      code: 0,
+      data: {
+        eraser: {
+          code: 0,
+          result: { image: 'erased-image-base64' },
+        },
+        detection: { structure_result: [] },
+      },
+    });
+  });
+
+  it('ignores legacy points and lets the service detect corners', async () => {
+    const source = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+    const cropPosition = [20, 10, 110, 20, 100, 90, 10, 80];
+    const controller = createController({
+      media_id: source.toString('base64'),
+      points: cropPosition,
+      crop_position: cropPosition,
+    });
+    controller.imageService = {
+      cropEnhanceImage: jest.fn().mockResolvedValue({
+        data: {
+          code: 200,
+          result: {
+            image_list: [
+              { image: Buffer.from('corrected').toString('base64') },
+            ],
+          },
+        },
+      }),
+      eraserHandWriteImage: jest.fn().mockResolvedValue({
+        data: { code: 0, result: { image: 'erased-image-base64' } },
+      }),
+    } as any;
     controller.errorCollectService = {
       collect: jest.fn().mockResolvedValue({
         code: 0,
         message: 'success',
-        data: {
-          structure_result: [
-            {
-              block_type: 'wrong_question',
-              location: [1, 2, 3, 4, 5, 6, 7, 8],
-            },
-          ],
-        },
-      }),
-    } as any;
-    controller.errorExamCollectionService = {
-      createFromDetection: jest.fn().mockResolvedValue({
-        requestid: 'requestid-1',
-        schema: {
-          version: 1,
-          pages: [
-            {
-              error_exams: [
-                'https://fms.whalepea.com/pub/openid-1/error_exam_1.jpg',
-              ],
-            },
-          ],
-        },
+        data: { structure_result: [] },
       }),
     } as any;
 
-    await expect(controller.errorCollect()).resolves.toMatchObject({
-      code: 0,
+    await controller.errorCollect();
+
+    expect(controller.imageService.cropEnhanceImage).toHaveBeenCalledWith(
+      source,
+      {
+        correct_direction: 1,
+        jpeg_quality: 90,
+      }
+    );
+  });
+
+  it('rejects a missing media_id before calling image services', async () => {
+    const controller = createController();
+    controller.imageService = {
+      cropEnhanceImage: jest.fn(),
+      eraserHandWriteImage: jest.fn(),
+    } as any;
+
+    await expect(controller.errorCollect()).rejects.toMatchObject({
+      message: 'media_id is required',
+    });
+    expect(controller.imageService.cropEnhanceImage).not.toHaveBeenCalled();
+    expect(controller.imageService.eraserHandWriteImage).not.toHaveBeenCalled();
+  });
+
+  it('collects error exams from base64 images', async () => {
+    const base64List = ['image-base64-1', 'image-base64-2'];
+    const controller = createController({ base64_list: base64List });
+    const collection = {
       requestid: 'requestid-1',
-      error_exam_collection: {
-        requestid: 'requestid-1',
-        schema: {
-          version: 1,
-          pages: [
-            {
-              error_exams: [
-                'https://fms.whalepea.com/pub/openid-1/error_exam_1.jpg',
-              ],
-            },
-          ],
-        },
-      },
+      exams_pic: 'https://example.com/error-collect-1.jpg',
+    };
+    controller.errorExamCollectionService = {
+      createFromBase64List: jest.fn().mockResolvedValue(collection),
+    } as any;
+
+    await expect(controller.collectErrorExams()).resolves.toEqual({
+      data: collection,
     });
     expect(
-      controller.errorExamCollectionService.createFromDetection
-    ).toHaveBeenCalledWith(
-      'openid-1',
-      'image-base64',
+      controller.errorExamCollectionService.createFromBase64List
+    ).toHaveBeenCalledWith('openid-1', base64List);
+  });
+
+  it('merges image requestids into pages', async () => {
+    const schemaContent = [
       [
-        {
-          block_type: 'wrong_question',
-          location: [1, 2, 3, 4, 5, 6, 7, 8],
-        },
-      ]
+        { requestid: 'requestid-1', height: 100 },
+        { requestid: 'requestid-2', height: 120 },
+      ],
+      [{ requestid: 'requestid-3', height: 80 }],
+    ];
+    const controller = createController({ schema_content: schemaContent });
+    const merged = {
+      requestid: 'merged-requestid-1',
+      schema_content: schemaContent,
+      pages: [],
+    };
+    controller.errorExamCollectionService = {
+      merge: jest.fn().mockResolvedValue(merged),
+    } as any;
+
+    await expect(controller.mergeErrorExams()).resolves.toEqual({
+      data: merged,
+    });
+    expect(controller.errorExamCollectionService.merge).toHaveBeenCalledWith(
+      'openid-1',
+      schemaContent,
+      undefined
     );
+  });
+
+  it('updates an existing collection when requestid is provided', async () => {
+    const schemaContent = [[{ requestid: 'requestid-1', height: 120 }]];
+    const controller = createController({
+      requestid: 'collection-requestid-1',
+      schema_content: schemaContent,
+    });
+    const merged = {
+      requestid: 'collection-requestid-1',
+      schema_content: schemaContent,
+      pages: [],
+    };
+    controller.errorExamCollectionService = {
+      merge: jest.fn().mockResolvedValue(merged),
+    } as any;
+
+    await expect(controller.mergeErrorExams()).resolves.toEqual({
+      data: merged,
+    });
+    expect(controller.errorExamCollectionService.merge).toHaveBeenCalledWith(
+      'openid-1',
+      schemaContent,
+      'collection-requestid-1'
+    );
+  });
+
+  it('loads images by requestids for the current user', async () => {
+    const requestids = ['requestid-1', 'requestid-2'];
+    const controller = createController({ requestids });
+    const images = {
+      openid: 'openid-1',
+      count: 2,
+      list: [
+        {
+          requestid: 'requestid-1',
+          exams_pic: 'https://example.com/1.jpg',
+        },
+        {
+          requestid: 'requestid-2',
+          exams_pic: 'https://example.com/2.jpg',
+        },
+      ],
+    };
+    controller.errorExamCollectionService = {
+      getImagesByRequestIds: jest.fn().mockResolvedValue(images),
+    } as any;
+
+    await expect(controller.getErrorCollectImages()).resolves.toEqual({
+      data: images,
+    });
+    expect(
+      controller.errorExamCollectionService.getImagesByRequestIds
+    ).toHaveBeenCalledWith('openid-1', requestids);
   });
 
   it('updates pages with the current user openid', async () => {

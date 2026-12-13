@@ -8,7 +8,6 @@ import {
   Param,
   Post,
   Provide,
-  Put,
 } from '@midwayjs/core';
 import axios from 'axios';
 import { Document, Packer, Paragraph, TextRun } from 'docx';
@@ -28,8 +27,6 @@ import { LANE } from '../core/enums';
 import { FileRecordMiddleware } from '../middleware/fileRecord';
 import { VipCheckMiddleware } from '../middleware/vipCheck';
 import { UserRecordModel } from '../model/UserRecord';
-import { ErrorCollectService } from '../service/ErrorCollectService';
-import { ErrorExamCollectionService } from '../service/ErrorExamCollectionService';
 import { FileService } from '../service/FileService';
 import { ImageService } from '../service/ImageService';
 import { OssService } from '../service/OssService';
@@ -118,12 +115,6 @@ export class FileController {
   @Inject()
   fileService!: FileService;
 
-  @Inject()
-  errorCollectService!: ErrorCollectService;
-
-  @Inject()
-  errorExamCollectionService!: ErrorExamCollectionService;
-
   @Get('/get/:bucketname/:filename')
   async accessFile(
     @Param('filename') filename: string,
@@ -148,7 +139,7 @@ export class FileController {
         'OSS_FILE_NOT_FOUND'
       );
     }
-    const contentType = (result.res as any)?.headers?.['content-type'] ;
+    const contentType = (result.res as any)?.headers?.['content-type'];
     this.ctx.type = contentType || 'application/octet-stream';
     this.ctx.set('Content-Length', String(content.length));
     this.ctx.set('Cache-Control', 'public, max-age=3600');
@@ -217,7 +208,16 @@ export class FileController {
         if (!data) {
           throw new Error('data file is required');
         }
-        const result = await this.imageService.eraserHandWriteImage(data);
+        const query = this.ctx.query || {};
+        const result = await this.imageService.eraserHandWriteImage(data, {
+          crop: fields?.crop ?? query.crop,
+          crop_position: fields?.crop_position ?? query.crop_position,
+          doc_direction: fields?.doc_direction ?? query.doc_direction,
+          mask_position: fields?.mask_position ?? query.mask_position,
+          dewarp: fields?.dewarp ?? query.dewarp,
+          binarization: fields?.binarization ?? query.binarization,
+          image_type: fields?.image_type ?? query.image_type,
+        });
         const filename = `${Date.now()}_${Math.random()
           .toString(36)
           .slice(2, 8)}_after.jpg`;
@@ -320,11 +320,7 @@ export class FileController {
     const query = this.ctx.query || {};
     const id = Number(body.id ?? query.id);
     if (!Number.isSafeInteger(id) || id <= 0) {
-      throw new BusinessError(
-        'id 必须是正整数',
-        400,
-        'FILE_RECORD_ID_INVALID'
-      );
+      throw new BusinessError('id 必须是正整数', 400, 'FILE_RECORD_ID_INVALID');
     }
     const deleted = await UserRecordModel.destroy({
       where: {
@@ -370,66 +366,6 @@ export class FileController {
   }
 
   /**
-   * 天壤智能试卷题目检测 / 错题收集
-   * {
-   *  "media_id": "data:image/png;base64,..."
-   * }
-   */
-  @Post('/error_collect', {
-    middleware: [VipCheckMiddleware, FileRecordMiddleware],
-  })
-  async errorCollect() {
-    const openid = this.requireUserId();
-    const mediaId = this.ctx.request.body?.media_id;
-    const result = await this.errorCollectService.collect(mediaId);
-    const collection =
-      await this.errorExamCollectionService.createFromDetection(
-        openid,
-        mediaId,
-        result.data.structure_result
-      );
-    return {
-      ...result,
-      requestid: collection.requestid,
-      error_exam_collection: collection,
-    };
-  }
-
-  @Get('/error_collect')
-  async listErrorExamCollections() {
-    const query = this.ctx.query || {};
-    return {
-      data: await this.errorExamCollectionService.listByOpenid(
-        query.openid,
-        query.page,
-        query.limit
-      ),
-    };
-  }
-
-  @Get('/error_collect/:requestid')
-  async getErrorExamCollection(@Param('requestid') requestid: string) {
-    return {
-      data: await this.errorExamCollectionService.getByRequestId(
-        this.requireUserId(),
-        requestid
-      ),
-    };
-  }
-
-  @Put('/error_collect/:requestid/pages')
-  async updateErrorExamPages(@Param('requestid') requestid: string) {
-    const body = this.ctx.request.body || {};
-    return {
-      data: await this.errorExamCollectionService.updatePages(
-        this.requireUserId(),
-        requestid,
-        body.schema ?? body
-      ),
-    };
-  }
-
-  /**
    * 多张图片拼接成一个pdf
    * {
    *  "file_urls": ["",""]
@@ -465,13 +401,12 @@ export class FileController {
     }
     switch (to_type) {
       case 'pdf': {
-        console.log({fileUrls});
+        console.log({ fileUrls });
         const stream = await this.imageService.tiImageToPdf(fileUrls);
         const fileName = `${Date.now()}_${Math.random()
           .toString(36)
           .slice(2, 8)}.pdf`;
         const file = buildUserOssPath(userId, fileName);
-        
 
         const uploaded = await this.ossService.uploadStream({
           stream: Stream.Readable.from(stream),
@@ -485,7 +420,7 @@ export class FileController {
             'EXPEND_PDF_UPLOAD_FAILED'
           );
         }
-        console.log({file});
+        console.log({ file });
         return file;
       }
       case 'docx': {

@@ -9,6 +9,25 @@ export default (appInfo: MidwayAppInfo) => {
     keys: appInfo.name + '_1742034871993_6436',
     outputDir: appInfo.appDir + '/output',
     appDir: appInfo.appDir,
+    imageShap: {
+      detection: {
+        // 用于 OpenCV 分析的图片最长边，越大越准但越慢
+        maxDetectionEdge: 1600,
+        // 候选文档必须占分析图的最小面积比例
+        minDocumentAreaRatio: 0.05,
+        // 高斯模糊核，必须是 >= 3 的奇数
+        gaussianBlurKernelSize: 5,
+        // Canny 双阈值，低阈值用于连接弱边缘
+        cannyThreshold1: 50,
+        cannyThreshold2: 150,
+        // approxPolyDP 的周长比例，依次尝试得到四边形
+        approxEpsilonRatios: [0.02, 0.01, 0.03, 0.04],
+        // 无法拟合真实四边形时是否允许旋转矩形兜底
+        allowMinAreaRectFallback: false,
+        // Canny 未找到四边形时是否尝试 Otsu 阈值轮廓
+        enableThresholdFallback: true,
+      },
+    },
     security: {
       csrf: {
         enable: false,
@@ -42,9 +61,7 @@ export default (appInfo: MidwayAppInfo) => {
     },
     weixinOfficeServer: {
       appid:
-        process.env.WX_OFFICE_APP_ID ||
-        process.env.WX_OFFICIAL_APP_ID ||
-        '',
+        process.env.WX_OFFICE_APP_ID || process.env.WX_OFFICIAL_APP_ID || '',
       appsecret:
         process.env.WX_OFFICE_APP_SECRET ||
         process.env.WX_OFFICIAL_APP_SECRET ||
@@ -66,8 +83,7 @@ export default (appInfo: MidwayAppInfo) => {
         process.env.ADMIN_LOGIN_SESSION_TTL_SECONDS || 24 * 60 * 60
       ),
       miniProgramPage:
-        process.env.ADMIN_LOGIN_MINIPROGRAM_PAGE ||
-        'pages/welcome/welcome',
+        process.env.ADMIN_LOGIN_MINIPROGRAM_PAGE || 'pages/welcome/welcome',
     },
     wxPay: {
       appId: process.env.WX_PAY_APP_ID || '',

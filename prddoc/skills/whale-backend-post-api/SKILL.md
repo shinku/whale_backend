@@ -192,7 +192,7 @@ Audience tags:
 | H5/小程序 | `POST /api/file/upload` | Upload file to OSS | multipart `file` |
 | H5/小程序 | `POST /api/file/upload/clear_hands_write` | Remove handwriting | multipart image `file` |
 | H5/小程序 | `POST /api/file/upload/convert_file` | Convert PDF to Word | multipart `file` or form `file_url`; query `type` |
-| H5/小程序 | `POST /api/file/error_collect` | Detect wrong-question regions | JSON `media_id` Base64 |
+| H5/小程序 | `POST /api/file/error_collect` | Auto-rectify, erase handwriting, and return wrong-question coordinates | JSON `media_id` Base64 |
 | H5/小程序 | `POST /api/file/expend_2_file` | Combine image URLs into PDF/DOCX | JSON `file_urls`, `to_type` |
 | H5/小程序 | `POST /api/file/base64_to_pdf` | Combine Base64 images into PDF | JSON `base64_list` |
 | H5/小程序 | `POST /api/file/base64_to_word` | OCR one image into Word | JSON `base64` |
@@ -466,6 +466,12 @@ if (json.code === 40003) {
 It returns `file` as a relative path. With `x-user-id`, successful output is
 recorded asynchronously and appears in `/api/file/myupload`.
 
+`clear_hands_write` also accepts optional multipart or query parameters:
+`crop`, `crop_position`, `doc_direction`, `mask_position`, `dewarp`,
+`binarization`, and `image_type`. The server keeps `doc_direction=4` as the
+default for backward compatibility; send `doc_direction=0` to disable automatic
+orientation correction. `crop_position` requires `crop=1`.
+
 `convert_file` currently only has implemented behavior for:
 
 ```text
@@ -486,11 +492,22 @@ implements `pdf2doc_textin`. Always pass the explicit query value in clients.
 ```
 
 - Image must decode to JPG/JPEG/PNG and be no larger than 5 MB.
+- The caller does not provide corner coordinates. The server automatically
+  detects the largest document quadrilateral.
 - VIP check applies.
-- Returns detected `structure_result` plus `requestid` and
-  `error_exam_collection`.
-- Use the returned request ID with the existing GET/PUT wrong-question APIs for
-  listing and page layout.
+- The server rectifies the image with TextIn `crop_enhance_image`, then uses that
+  same corrected image in parallel for handwriting erasure and Base64
+  wrong-question detection.
+- Returns detection information (`code`, `message`, `data`) plus
+  `eraser_result`, containing the handwriting-erasure upstream response body.
+- The server does not crop wrong-question images, upload them to OSS, persist a
+  collection, or return `requestid` / `error_exam_collection`.
+- Detection dimensions and `location` coordinates refer to the rectified and
+  detected image, not the original uploaded image.
+- Use `moveTo` / `lineTo` / `closePath`; the eight values are four quadrilateral
+  vertices, not an axis-aligned rectangle.
+- Existing GET/PUT wrong-question collection routes are for historical records
+  only and are not populated by this POST.
 
 ### 5.3 Combine images into PDF/DOCX
 

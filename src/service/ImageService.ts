@@ -28,7 +28,7 @@ const TI_CODE_MAP = {
  * @returns
  */
 export const getCodeMessage = (code: string) => {
-  return  TI_CODE_MAP[code as keyof typeof TI_CODE_MAP] || '';
+  return TI_CODE_MAP[code as keyof typeof TI_CODE_MAP] || '';
 };
 
 export function getUpstreamErrorMessage(error: any) {
@@ -36,9 +36,7 @@ export function getUpstreamErrorMessage(error: any) {
   return (
     responseData?.message ||
     responseData?.msg ||
-    (responseData?.code !== undefined
-      ? `code=${responseData.code}`
-      : '') ||
+    (responseData?.code !== undefined ? `code=${responseData.code}` : '') ||
     error?.message ||
     String(error || '未知错误')
   );
@@ -49,6 +47,10 @@ export const IMAGE_HANDLE_APIS = {
    * 擦除
    */
   handwritten_erase: 'https://api.textin.com/ai/service/v1/handwritten_erase',
+  /**
+   * 文档图像切边增强矫正
+   */
+  crop_enhance_image: 'https://api.textin.com/ai/service/v1/crop_enhance_image',
   img_to_pdf: 'https://api.textin.com/ai/service/v1/file-convert/image-to-pdf',
   pdf_to_docx: 'https://api.textin.com/ai/service/v1/file-convert/pdf-to-word',
   img_to_word: 'https://api.textin.com/robot/v1.0/api/doc_restore',
@@ -79,6 +81,206 @@ export const TEXTIN_PACKAGE_API_PATHS = {
    */
   doc_restore: 'https://api.textin.com/robot/v1.0/api/doc_restore',
 };
+
+export interface EraserHandWriteOptions {
+  crop?: unknown;
+  crop_position?: unknown;
+  doc_direction?: unknown;
+  mask_position?: unknown;
+  dewarp?: unknown;
+  binarization?: unknown;
+  image_type?: unknown;
+}
+
+export interface CropEnhanceImageOptions {
+  enhance_mode?: unknown;
+  crop_image?: unknown;
+  only_position?: unknown;
+  dewarp_image?: unknown;
+  deblur_image?: unknown;
+  correct_direction?: unknown;
+  round_image?: unknown;
+  jpeg_quality?: unknown;
+  size_and_positon?: unknown;
+  size_and_position?: unknown;
+}
+
+function hasOptionValue(value: unknown) {
+  return value !== undefined && value !== null && value !== '';
+}
+
+function normalizeEnumOption(
+  value: unknown,
+  field: string,
+  allowed: number[],
+  errorCode: string
+) {
+  if (!hasOptionValue(value)) {
+    return undefined;
+  }
+  const text = String(value).trim();
+  const number = Number(text);
+  if (!/^-?\d+$/.test(text) || !allowed.includes(number)) {
+    throw new BusinessError(
+      `${field} 仅支持 ${allowed.join('、')}`,
+      400,
+      errorCode
+    );
+  }
+  return number;
+}
+
+function normalizeCoordinateList(
+  value: unknown,
+  field: string,
+  expectedLength: number,
+  errorCode: string,
+  description: string
+) {
+  if (!hasOptionValue(value)) {
+    return undefined;
+  }
+  const values = (Array.isArray(value) ? value : String(value).split(',')).map(
+    item => Number(item)
+  );
+  if (
+    values.length !== expectedLength ||
+    values.some(number => !Number.isFinite(number) || number < 0)
+  ) {
+    throw new BusinessError(`${field} ${description}`, 400, errorCode);
+  }
+  return values.join(',');
+}
+
+export function buildEraserHandWriteQuery(
+  options: EraserHandWriteOptions = {}
+) {
+  const query = new URLSearchParams();
+  const crop = normalizeEnumOption(
+    options.crop,
+    'crop',
+    [0, 1],
+    'INVALID_ERASER_PARAMETER'
+  );
+  const cropPosition = normalizeCoordinateList(
+    options.crop_position,
+    'crop_position',
+    8,
+    'INVALID_ERASER_PARAMETER',
+    '必须是 8 个非负数字，格式为 x1,y1,x2,y2,x3,y3,x4,y4'
+  );
+  const docDirection =
+    normalizeEnumOption(
+      options.doc_direction,
+      'doc_direction',
+      [0, 1, 2, 3, 4],
+      'INVALID_ERASER_PARAMETER'
+    ) ?? 4;
+  const maskPosition = normalizeCoordinateList(
+    options.mask_position,
+    'mask_position',
+    8,
+    'INVALID_ERASER_PARAMETER',
+    '必须是 8 个非负数字，格式为 x1,y1,x2,y2,x3,y3,x4,y4'
+  );
+  const dewarp = normalizeEnumOption(
+    options.dewarp,
+    'dewarp',
+    [0, 1],
+    'INVALID_ERASER_PARAMETER'
+  );
+  const binarization = normalizeEnumOption(
+    options.binarization,
+    'binarization',
+    [0, 1],
+    'INVALID_ERASER_PARAMETER'
+  );
+  const imageType = normalizeEnumOption(
+    options.image_type,
+    'image_type',
+    [0, 1],
+    'INVALID_ERASER_PARAMETER'
+  );
+
+  if (cropPosition !== undefined && crop !== 1) {
+    throw new BusinessError(
+      'crop_position 仅在 crop=1 时可用',
+      400,
+      'INVALID_ERASER_PARAMETER'
+    );
+  }
+  if (crop !== undefined) query.set('crop', String(crop));
+  if (cropPosition !== undefined) {
+    query.set('crop_position', cropPosition);
+  }
+  query.set('doc_direction', String(docDirection));
+  if (maskPosition !== undefined) {
+    query.set('mask_position', maskPosition);
+  }
+  if (dewarp !== undefined) query.set('dewarp', String(dewarp));
+  if (binarization !== undefined) {
+    query.set('binarization', String(binarization));
+  }
+  if (imageType !== undefined) query.set('image_type', String(imageType));
+  return query.toString();
+}
+
+function normalizeJpegQuality(value: unknown) {
+  if (!hasOptionValue(value)) {
+    return undefined;
+  }
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < 1 || number > 100) {
+    throw new BusinessError(
+      'jpeg_quality 必须是 1 到 100 之间的整数',
+      400,
+      'INVALID_CROP_ENHANCE_PARAMETER'
+    );
+  }
+  return number;
+}
+
+export function buildCropEnhanceImageQuery(
+  options: CropEnhanceImageOptions = {}
+) {
+  const query = new URLSearchParams();
+  const values: Array<[string, unknown, number[]]> = [
+    ['enhance_mode', options.enhance_mode, [-1, 1, 2, 3, 4, 5, 6]],
+    ['crop_image', options.crop_image, [0, 1]],
+    ['only_position', options.only_position, [0, 1]],
+    ['dewarp_image', options.dewarp_image, [0, 1]],
+    ['deblur_image', options.deblur_image, [0, 1]],
+    ['correct_direction', options.correct_direction, [0, 1]],
+    ['round_image', options.round_image, [0, 1]],
+  ];
+  for (const [field, value, allowed] of values) {
+    const normalized = normalizeEnumOption(
+      value,
+      field,
+      allowed,
+      'INVALID_CROP_ENHANCE_PARAMETER'
+    );
+    if (normalized !== undefined) {
+      query.set(field, String(normalized));
+    }
+  }
+
+  const jpegQuality = normalizeJpegQuality(options.jpeg_quality);
+  if (jpegQuality !== undefined) {
+    query.set('jpeg_quality', String(jpegQuality));
+  }
+  const sizeAndPosition = normalizeCoordinateList(
+    options.size_and_positon ?? options.size_and_position,
+    'size_and_positon',
+    10,
+    'INVALID_CROP_ENHANCE_PARAMETER',
+    '必须是 10 个非负数字，格式为 width,height,x1,y1,x2,y2,x3,y3,x4,y4'
+  );
+  if (sizeAndPosition !== undefined) {
+    query.set('size_and_positon', sizeAndPosition);
+  }
+  return query.toString();
+}
 
 export interface TIAccountBalance {
   /**
@@ -160,9 +362,13 @@ export class ImageService {
   /**
    * 擦除手写图像
    */
-  async eraserHandWriteImage(data: Buffer) {
+  async eraserHandWriteImage(
+    data: Buffer,
+    options: EraserHandWriteOptions = {}
+  ) {
+    const query = buildEraserHandWriteQuery(options);
     const result = await axios.post(
-      IMAGE_HANDLE_APIS.handwritten_erase + '?doc_direction=4',
+      `${IMAGE_HANDLE_APIS.handwritten_erase}?${query}`,
       data,
       {
         headers: this.decorHeader({
@@ -172,6 +378,26 @@ export class ImageService {
       }
     );
     return result;
+  }
+
+  /**
+   * 文档图像切边增强矫正
+   */
+  async cropEnhanceImage(
+    data: Buffer | string,
+    options: CropEnhanceImageOptions = {}
+  ) {
+    const query = buildCropEnhanceImageQuery(options);
+    const url = query
+      ? `${IMAGE_HANDLE_APIS.crop_enhance_image}?${query}`
+      : IMAGE_HANDLE_APIS.crop_enhance_image;
+    const isUrl = typeof data === 'string';
+    return axios.post(url, data, {
+      headers: this.decorHeader({
+        'Content-Type': isUrl ? 'text/plain' : 'application/octet-stream',
+      }),
+      responseType: 'json',
+    });
   }
 
   @Inject()

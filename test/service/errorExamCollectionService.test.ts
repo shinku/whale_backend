@@ -1,9 +1,12 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { ErrorExamCollectionModel } from '../../src/model/ErrorExamCollectionModel';
+import { ErrorCollectsModel } from '../../src/model/ErrorCollectsModel';
 import {
   cropErrorExamBuffer,
   ErrorExamCollectionService,
+  normalizeErrorCollectMergeSchema,
   normalizeErrorExamSchema,
+  normalizeLegacyErrorCollectMergeSchema,
 } from '../../src/service/ErrorExamCollectionService';
 
 function createTestImage() {
@@ -25,10 +28,7 @@ describe('ErrorExamCollectionService', () => {
     expect(
       normalizeErrorExamSchema({
         version: 1,
-        pages: [
-          { error_exams: ['https://example.com/a.jpg'] },
-          {},
-        ],
+        pages: [{ error_exams: ['https://example.com/a.jpg'] }, {}],
       })
     ).toEqual({
       version: 1,
@@ -41,12 +41,10 @@ describe('ErrorExamCollectionService', () => {
 
   it('crops a wrong-question polygon from the source image', async () => {
     const image = await loadImage(createTestImage());
-    const cropped = cropErrorExamBuffer(image, [
-      10, 10,
-      50, 10,
-      50, 40,
-      10, 40,
-    ]);
+    const cropped = cropErrorExamBuffer(
+      image,
+      [10, 10, 50, 10, 50, 40, 10, 40]
+    );
 
     expect(cropped).not.toBeNull();
     const output = await loadImage(cropped!);
@@ -56,9 +54,7 @@ describe('ErrorExamCollectionService', () => {
 
   it('uploads wrong questions and stores them on one default page', async () => {
     const imageBase64 = createTestImage().toString('base64');
-    const uploadStream = jest
-      .fn()
-      .mockResolvedValue({ name: 'uploaded' });
+    const uploadStream = jest.fn().mockResolvedValue({ name: 'uploaded' });
     const create = jest
       .spyOn(ErrorExamCollectionModel, 'create')
       .mockImplementation(async values => {
@@ -113,6 +109,336 @@ describe('ErrorExamCollectionService', () => {
         ],
       },
     });
+  });
+
+  it('normalizes merge pages with requestid and height', () => {
+    expect(
+      normalizeErrorCollectMergeSchema(
+        '[[{"requestid":"requestid-1","height":100},{"requestid":"requestid-2","height":120}],[{"requestid":"requestid-3","height":80}]]'
+      )
+    ).toEqual([
+      [
+        { requestid: 'requestid-1', height: 100 },
+        { requestid: 'requestid-2', height: 120 },
+      ],
+      [{ requestid: 'requestid-3', height: 80 }],
+    ]);
+  });
+
+  it('still normalizes legacy string[][] merge schemas for reads', () => {
+    expect(
+      normalizeLegacyErrorCollectMergeSchema([
+        ['requestid-1', 'requestid-2'],
+        ['requestid-3'],
+      ])
+    ).toEqual([['requestid-1', 'requestid-2'], ['requestid-3']]);
+  });
+
+  it('uploads each base64 image and stores an error_collects row', async () => {
+    const imageBase64 = createTestImage().toString('base64');
+    const uploadStream = jest.fn().mockResolvedValue({ name: 'uploaded' });
+    const bulkCreate = jest
+      .spyOn(ErrorCollectsModel, 'bulkCreate')
+      .mockResolvedValue([] as any);
+    const service = new ErrorExamCollectionService();
+    service.ossService = { uploadStream } as any;
+
+    await expect(
+      service.createFromBase64List('openid-1', [
+        `data:image/jpeg;base64,${imageBase64}`,
+        imageBase64,
+      ])
+    ).resolves.toMatchObject({
+      openid: 'openid-1',
+      count: 2,
+      requestids: [expect.any(String), expect.any(String)],
+      list: [
+        {
+          requestid: expect.any(String),
+          exams_pic: expect.stringMatching(
+            /^https:\/\/fms\.whalepea\.com\/pub\/openid-1\/error_collect_.+_1\.jpg$/
+          ),
+        },
+        {
+          requestid: expect.any(String),
+          exams_pic: expect.stringMatching(
+            /^https:\/\/fms\.whalepea\.com\/pub\/openid-1\/error_collect_.+_2\.jpg$/
+          ),
+        },
+      ],
+    });
+    expect(uploadStream).toHaveBeenCalledTimes(2);
+    expect(uploadStream).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        fileName: expect.stringMatching(
+          /^pub\/openid-1\/error_collect_.+_1\.jpg$/
+        ),
+      })
+    );
+    expect(uploadStream).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        fileName: expect.stringMatching(
+          /^pub\/openid-1\/error_collect_.+_2\.jpg$/
+        ),
+      })
+    );
+    expect(bulkCreate).toHaveBeenCalledWith([
+      {
+        requestid: expect.any(String),
+        openid: 'openid-1',
+        exams_pic: expect.stringMatching(
+          /^https:\/\/fms\.whalepea\.com\/pub\/openid-1\/error_collect_.+_1\.jpg$/
+        ),
+      },
+      {
+        requestid: expect.any(String),
+        openid: 'openid-1',
+        exams_pic: expect.stringMatching(
+          /^https:\/\/fms\.whalepea\.com\/pub\/openid-1\/error_collect_.+_2\.jpg$/
+        ),
+      },
+    ]);
+  });
+
+  it('rejects an empty base64 error exam list', async () => {
+    const uploadStream = jest.fn();
+    const service = new ErrorExamCollectionService();
+    service.ossService = { uploadStream } as any;
+
+    await expect(
+      service.createFromBase64List('openid-1', [])
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_ERROR_EXAM_IMAGES',
+    });
+    expect(uploadStream).not.toHaveBeenCalled();
+  });
+
+  it('merges owned images with per-question heights', async () => {
+    const findAll = jest
+      .spyOn(ErrorCollectsModel, 'findAll')
+      .mockResolvedValue([
+        { requestid: 'requestid-1', exams_pic: 'https://example.com/1.jpg' },
+        { requestid: 'requestid-2', exams_pic: 'https://example.com/2.jpg' },
+        { requestid: 'requestid-3', exams_pic: 'https://example.com/3.jpg' },
+      ] as any);
+    const create = jest
+      .spyOn(ErrorExamCollectionModel, 'create')
+      .mockImplementation(async values => {
+        return {
+          requestid: (values as any).requestid,
+        } as any;
+      });
+    const service = new ErrorExamCollectionService();
+    const schema = [
+      [
+        { requestid: 'requestid-1', height: 100 },
+        { requestid: 'requestid-2', height: 120 },
+      ],
+      [{ requestid: 'requestid-3', height: 80 }],
+    ];
+
+    await expect(service.merge('openid-1', schema)).resolves.toEqual({
+      requestid: expect.any(String),
+      schema_content: schema,
+      pages: [
+        [
+          {
+            requestid: 'requestid-1',
+            height: 100,
+            exams_pic: 'https://example.com/1.jpg',
+          },
+          {
+            requestid: 'requestid-2',
+            height: 120,
+            exams_pic: 'https://example.com/2.jpg',
+          },
+        ],
+        [
+          {
+            requestid: 'requestid-3',
+            height: 80,
+            exams_pic: 'https://example.com/3.jpg',
+          },
+        ],
+      ],
+    });
+    expect(findAll).toHaveBeenCalledWith({
+      attributes: ['requestid', 'exams_pic'],
+      where: {
+        requestid: ['requestid-1', 'requestid-2', 'requestid-3'],
+        openid: 'openid-1',
+      },
+      raw: true,
+    });
+    expect(create).toHaveBeenCalledWith({
+      requestid: expect.any(String),
+      openid: 'openid-1',
+      schema_content: schema,
+    });
+  });
+
+  it('rejects merge requestids that are not all owned by the user', async () => {
+    jest
+      .spyOn(ErrorCollectsModel, 'findAll')
+      .mockResolvedValue([
+        { requestid: 'requestid-1', exams_pic: 'https://example.com/1.jpg' },
+      ] as any);
+    const create = jest.spyOn(ErrorExamCollectionModel, 'create');
+    const service = new ErrorExamCollectionService();
+
+    await expect(
+      service.merge('openid-1', [
+        [
+          { requestid: 'requestid-1', height: 100 },
+          { requestid: 'requestid-2', height: 100 },
+        ],
+      ])
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_ERROR_COLLECT_REQUEST_ID',
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('updates schema_content when merge receives an existing requestid', async () => {
+    const currentSchema = [[{ requestid: 'requestid-1', height: 80 }]];
+    const nextSchema = [[{ requestid: 'requestid-1', height: 120 }]];
+    jest
+      .spyOn(ErrorCollectsModel, 'findAll')
+      .mockResolvedValue([
+        { requestid: 'requestid-1', exams_pic: 'https://example.com/1.jpg' },
+      ] as any);
+    const save = jest.fn().mockResolvedValue(undefined);
+    const record = {
+      requestid: 'collection-requestid-1',
+      schema_content: currentSchema,
+      save,
+    };
+    const findOne = jest
+      .spyOn(ErrorExamCollectionModel, 'findOne')
+      .mockResolvedValue(record as any);
+    const create = jest.spyOn(ErrorExamCollectionModel, 'create');
+    const service = new ErrorExamCollectionService();
+
+    await expect(
+      service.merge('openid-1', nextSchema, 'collection-requestid-1')
+    ).resolves.toEqual({
+      requestid: 'collection-requestid-1',
+      schema_content: nextSchema,
+      pages: [
+        [
+          {
+            requestid: 'requestid-1',
+            height: 120,
+            exams_pic: 'https://example.com/1.jpg',
+          },
+        ],
+      ],
+    });
+    expect(findOne).toHaveBeenCalledWith({
+      where: {
+        requestid: 'collection-requestid-1',
+        openid: 'openid-1',
+      },
+    });
+    expect(record.schema_content).toEqual(nextSchema);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('rejects updating a merge collection owned by another user', async () => {
+    jest
+      .spyOn(ErrorCollectsModel, 'findAll')
+      .mockResolvedValue([
+        { requestid: 'requestid-1', exams_pic: 'https://example.com/1.jpg' },
+      ] as any);
+    jest.spyOn(ErrorExamCollectionModel, 'findOne').mockResolvedValue(null);
+    const service = new ErrorExamCollectionService();
+
+    await expect(
+      service.merge(
+        'openid-1',
+        [[{ requestid: 'requestid-1', height: 100 }]],
+        'other-user-collection'
+      )
+    ).rejects.toMatchObject({
+      status: 404,
+      code: 'ERROR_EXAM_COLLECTION_NOT_FOUND',
+    });
+  });
+
+  it('rejects merge items without a positive height', async () => {
+    await expect(
+      Promise.resolve().then(() =>
+        normalizeErrorCollectMergeSchema([
+          [{ requestid: 'requestid-1', height: 0 }],
+        ])
+      )
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_ERROR_COLLECT_MERGE_SCHEMA',
+    });
+  });
+
+  it('loads owned images by requestid in the requested order', async () => {
+    const findAll = jest
+      .spyOn(ErrorCollectsModel, 'findAll')
+      .mockResolvedValue([
+        { requestid: 'requestid-2', exams_pic: 'https://example.com/2.jpg' },
+        { requestid: 'requestid-1', exams_pic: 'https://example.com/1.jpg' },
+      ] as any);
+    const service = new ErrorExamCollectionService();
+
+    await expect(
+      service.getImagesByRequestIds('openid-1', ['requestid-1', 'requestid-2'])
+    ).resolves.toEqual({
+      openid: 'openid-1',
+      count: 2,
+      list: [
+        { requestid: 'requestid-1', exams_pic: 'https://example.com/1.jpg' },
+        { requestid: 'requestid-2', exams_pic: 'https://example.com/2.jpg' },
+      ],
+    });
+    expect(findAll).toHaveBeenCalledWith({
+      attributes: ['requestid', 'exams_pic'],
+      where: {
+        requestid: ['requestid-1', 'requestid-2'],
+        openid: 'openid-1',
+      },
+      raw: true,
+    });
+  });
+
+  it('rejects image lookup when any requestid is not owned by the user', async () => {
+    jest
+      .spyOn(ErrorCollectsModel, 'findAll')
+      .mockResolvedValue([
+        { requestid: 'requestid-1', exams_pic: 'https://example.com/1.jpg' },
+      ] as any);
+    const service = new ErrorExamCollectionService();
+
+    await expect(
+      service.getImagesByRequestIds('openid-1', ['requestid-1', 'requestid-2'])
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_ERROR_COLLECT_REQUEST_ID',
+    });
+  });
+
+  it('rejects duplicate image requestids in one lookup', async () => {
+    const findAll = jest.spyOn(ErrorCollectsModel, 'findAll');
+    const service = new ErrorExamCollectionService();
+
+    await expect(
+      service.getImagesByRequestIds('openid-1', ['requestid-1', 'requestid-1'])
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'DUPLICATE_ERROR_COLLECT_REQUEST_ID',
+    });
+    expect(findAll).not.toHaveBeenCalled();
   });
 
   it('persists moving an existing image to another page', async () => {
@@ -195,16 +521,33 @@ describe('ErrorExamCollectionService', () => {
       },
     });
     expect(ErrorExamCollectionModel.findOne).toHaveBeenCalledWith({
-      attributes: [
-        'requestid',
-        'schema_content',
-        'created_at',
-        'updated_at',
-      ],
+      attributes: ['requestid', 'schema_content', 'created_at', 'updated_at'],
       where: {
         requestid: 'requestid-1',
         openid: 'openid-1',
       },
+    });
+  });
+
+  it('reads new merge collections that include question heights', async () => {
+    const schemaContent = [
+      [{ requestid: 'requestid-1', height: 100 }],
+      [{ requestid: 'requestid-2', height: 80 }],
+    ];
+    jest.spyOn(ErrorExamCollectionModel, 'findOne').mockResolvedValue({
+      requestid: 'requestid-merged',
+      schema_content: schemaContent,
+      created_at: new Date('2026-12-12T08:00:00.000Z'),
+      updated_at: new Date('2026-12-12T08:01:00.000Z'),
+    } as any);
+    const service = new ErrorExamCollectionService();
+
+    await expect(
+      service.getByRequestId('openid-1', 'requestid-merged')
+    ).resolves.toMatchObject({
+      requestid: 'requestid-merged',
+      schema: schemaContent,
+      schema_content: schemaContent,
     });
   });
 
@@ -234,26 +577,16 @@ describe('ErrorExamCollectionService', () => {
       .mockResolvedValue(rows as any);
     const service = new ErrorExamCollectionService();
 
-    await expect(
-      service.listByOpenid('openid-1')
-    ).resolves.toMatchObject({
+    await expect(service.listByOpenid('openid-1')).resolves.toMatchObject({
       openid: 'openid-1',
       count: 2,
       page: null,
       limit: null,
       hasMore: false,
-      list: [
-        { requestid: 'requestid-2' },
-        { requestid: 'requestid-1' },
-      ],
+      list: [{ requestid: 'requestid-2' }, { requestid: 'requestid-1' }],
     });
     expect(findAll).toHaveBeenCalledWith({
-      attributes: [
-        'requestid',
-        'schema_content',
-        'created_at',
-        'updated_at',
-      ],
+      attributes: ['requestid', 'schema_content', 'created_at', 'updated_at'],
       where: { openid: 'openid-1' },
       order: [
         ['created_at', 'DESC'],
@@ -323,9 +656,7 @@ describe('ErrorExamCollectionService', () => {
         version: 1,
         pages: [
           {
-            error_exams: [
-              'https://fms.whalepea.com/pub/openid-1/other.jpg',
-            ],
+            error_exams: ['https://fms.whalepea.com/pub/openid-1/other.jpg'],
           },
         ],
       })

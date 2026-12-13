@@ -459,9 +459,14 @@ Agent 当前可使用：
 
 文件类工具仍受现有用户次数限制。Agent 的文件系统沙箱位于当前项目 `output/learning-agent/` 下，并按用户和会话隔离，不能访问项目源码、配置或沙箱外路径。
 
-`collect_wrong_questions` 返回 `result` 和 `error_exam_collection`。后者包含持久化错题集的
-`requestid` 与 `schema`，前端后续可用该 requestid 查询或更新错题页面布局。详见
-[错题收集接口文档](./file-error-collect-api.md)。
+`collect_wrong_questions` 是 Agent 专用工具，仍会返回 `result` 和
+`error_exam_collection`。后者包含持久化错题集的 `requestid` 与 `schema`。
+
+这与前端直接调用的 `POST /api/file/error_collect` 不同：直接 POST 会先调用 TextIn
+切边增强接口完成透视矫正，
+再将同一张矫正图并行用于擦除手写和题目检测，响应包含检测坐标及 `eraser_result`；
+它不裁剪错题图片、不上传 OSS，也不创建错题集。前端小程序应根据
+[题目检测接口文档](./file-error-collect-api.md) 处理矫正后坐标系下的 `location`。
 
 ## 8. 前端接入注意事项
 

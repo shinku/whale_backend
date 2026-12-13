@@ -16,9 +16,21 @@ export interface ErrorExamSchema {
   pages: ErrorExamPage[];
 }
 
+export interface ErrorCollectMergeItem {
+  requestid: string;
+  height: number;
+}
+
+export type ErrorCollectMergeSchema = ErrorCollectMergeItem[][];
+export type LegacyErrorCollectMergeSchema = string[][];
+export type ErrorExamCollectionContent =
+  | ErrorExamSchema
+  | ErrorCollectMergeSchema
+  | LegacyErrorCollectMergeSchema;
+
 @Table({
   tableName: 'error_exam_collection',
-  comment: '用户错题集，按 pages 保存错题图片布局',
+  comment: '用户错题集，保存错题图片布局或图片 requestid 分组',
   indexes: [
     {
       name: 'uk_error_exam_collection_requestid',
@@ -57,9 +69,9 @@ export class ErrorExamCollectionModel extends Model {
     type: DataType.JSON,
     allowNull: false,
     field: 'schema_content',
-    comment: '错题集页面数据 { version, pages }',
+    comment: '错题集页面数据；merge 后为 { requestid, height }[][]',
   })
-  schema_content!: ErrorExamSchema;
+  schema_content!: ErrorExamCollectionContent;
 
   @CreatedAt
   @Column({

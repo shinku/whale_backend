@@ -14,8 +14,11 @@ const allocProcess = (command, cwd) => {
   pro.stdout.on('data', data => {
     console.info(Buffer.from(data).toString());
   });
-  pro.stderr.on('error', data => {
+  pro.stderr.on('data', data => {
     console.error(Buffer.from(data).toString());
+  });
+  pro.on('error', error => {
+    console.error(`[${command}] 启动失败:`, error);
   });
 };
 

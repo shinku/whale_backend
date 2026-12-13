@@ -4,9 +4,11 @@ import { randomUUID } from 'crypto';
 import { Readable } from 'stream';
 import { BusinessError } from '../core/errors';
 import {
+  ErrorCollectMergeSchema,
   ErrorExamCollectionModel,
   ErrorExamSchema,
 } from '../model/ErrorExamCollectionModel';
+import { ErrorCollectsModel } from '../model/ErrorCollectsModel';
 import {
   ErrorCollectStructureItem,
   normalizeErrorCollectMediaId,
@@ -33,6 +35,205 @@ function parseSchemaValue(value: unknown): unknown {
   } catch {
     throw invalidSchema();
   }
+}
+
+export function normalizeErrorCollectMergeSchema(
+  value: unknown
+): ErrorCollectMergeSchema {
+  const schema = parseSchemaValue(value);
+  if (
+    !Array.isArray(schema) ||
+    schema.length === 0 ||
+    schema.length > MAX_PAGES
+  ) {
+    throw new BusinessError(
+      `schema_content 页数必须为 1-${MAX_PAGES}`,
+      400,
+      'INVALID_ERROR_COLLECT_MERGE_SCHEMA'
+    );
+  }
+
+  const seen = new Set<string>();
+  let requestIdCount = 0;
+  const normalized = schema.map(pageValue => {
+    if (!Array.isArray(pageValue)) {
+      throw new BusinessError(
+        'schema_content 必须是 { requestid, height }[][]',
+        400,
+        'INVALID_ERROR_COLLECT_MERGE_SCHEMA'
+      );
+    }
+    return pageValue.map(itemValue => {
+      if (
+        !itemValue ||
+        typeof itemValue !== 'object' ||
+        Array.isArray(itemValue)
+      ) {
+        throw new BusinessError(
+          'schema_content 中每个题目必须是 { requestid, height }',
+          400,
+          'INVALID_ERROR_COLLECT_MERGE_SCHEMA'
+        );
+      }
+      const item = itemValue as Record<string, unknown>;
+      const requestid =
+        typeof item.requestid === 'string' ? item.requestid.trim() : '';
+      if (!requestid || requestid.length > 64) {
+        throw new BusinessError(
+          'schema_content 中包含无效的 requestid',
+          400,
+          'INVALID_ERROR_COLLECT_MERGE_SCHEMA'
+        );
+      }
+      if (seen.has(requestid)) {
+        throw new BusinessError(
+          '同一个 requestid 不能重复出现在 merge 数据中',
+          400,
+          'DUPLICATE_ERROR_COLLECT_REQUEST_ID'
+        );
+      }
+      seen.add(requestid);
+      requestIdCount += 1;
+      const height = Number(item.height);
+      if (
+        typeof item.height !== 'number' ||
+        !Number.isFinite(height) ||
+        height <= 0 ||
+        height > 100000
+      ) {
+        throw new BusinessError(
+          'schema_content 中 height 必须是大于 0 的数字',
+          400,
+          'INVALID_ERROR_COLLECT_MERGE_SCHEMA'
+        );
+      }
+      return { requestid, height };
+    });
+  });
+
+  if (requestIdCount === 0) {
+    throw new BusinessError(
+      'schema_content 至少需要包含一个 requestid',
+      400,
+      'INVALID_ERROR_COLLECT_MERGE_SCHEMA'
+    );
+  }
+  if (requestIdCount > MAX_ERROR_EXAMS) {
+    throw new BusinessError(
+      `requestid 数量不能超过 ${MAX_ERROR_EXAMS}`,
+      400,
+      'INVALID_ERROR_COLLECT_MERGE_SCHEMA'
+    );
+  }
+  return normalized;
+}
+
+export function normalizeLegacyErrorCollectMergeSchema(
+  value: unknown
+): string[][] {
+  const schema = parseSchemaValue(value);
+  if (
+    !Array.isArray(schema) ||
+    schema.length === 0 ||
+    schema.length > MAX_PAGES
+  ) {
+    throw new BusinessError(
+      `schema_content 页数必须为 1-${MAX_PAGES}`,
+      400,
+      'INVALID_ERROR_COLLECT_MERGE_SCHEMA'
+    );
+  }
+
+  const seen = new Set<string>();
+  let requestIdCount = 0;
+  const normalized = schema.map(pageValue => {
+    if (!Array.isArray(pageValue)) {
+      throw new BusinessError(
+        'schema_content 页面格式无效',
+        400,
+        'INVALID_ERROR_COLLECT_MERGE_SCHEMA'
+      );
+    }
+    return pageValue.map(value => {
+      const requestid = typeof value === 'string' ? value.trim() : '';
+      if (!requestid || requestid.length > 64) {
+        throw new BusinessError(
+          'schema_content 中包含无效的 requestid',
+          400,
+          'INVALID_ERROR_COLLECT_MERGE_SCHEMA'
+        );
+      }
+      if (seen.has(requestid)) {
+        throw new BusinessError(
+          '同一个 requestid 不能重复出现在 merge 数据中',
+          400,
+          'DUPLICATE_ERROR_COLLECT_REQUEST_ID'
+        );
+      }
+      seen.add(requestid);
+      requestIdCount += 1;
+      return requestid;
+    });
+  });
+
+  if (requestIdCount === 0 || requestIdCount > MAX_ERROR_EXAMS) {
+    throw new BusinessError(
+      `requestid 数量必须为 1-${MAX_ERROR_EXAMS}`,
+      400,
+      'INVALID_ERROR_COLLECT_MERGE_SCHEMA'
+    );
+  }
+  return normalized;
+}
+
+export function normalizeErrorCollectRequestIds(value: unknown): string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.length > MAX_ERROR_EXAMS
+  ) {
+    throw new BusinessError(
+      `requestids 必须是非空数组，且数量不能超过 ${MAX_ERROR_EXAMS}`,
+      400,
+      'INVALID_ERROR_COLLECT_REQUEST_IDS'
+    );
+  }
+
+  const seen = new Set<string>();
+  return value.map(requestIdValue => {
+    const requestid =
+      typeof requestIdValue === 'string' ? requestIdValue.trim() : '';
+    if (!requestid || requestid.length > 64) {
+      throw new BusinessError(
+        'requestids 中包含无效的 requestid',
+        400,
+        'INVALID_ERROR_COLLECT_REQUEST_IDS'
+      );
+    }
+    if (seen.has(requestid)) {
+      throw new BusinessError(
+        'requestids 不能包含重复值',
+        400,
+        'DUPLICATE_ERROR_COLLECT_REQUEST_ID'
+      );
+    }
+    seen.add(requestid);
+    return requestid;
+  });
+}
+
+function normalizeErrorExamCollectionContent(value: unknown) {
+  const schema = parseSchemaValue(value);
+  if (!Array.isArray(schema)) {
+    return normalizeErrorExamSchema(schema);
+  }
+  const hasObjectItems = schema.some(
+    page =>
+      Array.isArray(page) && page.some(item => item && typeof item === 'object')
+  );
+  return hasObjectItems
+    ? normalizeErrorCollectMergeSchema(schema)
+    : normalizeLegacyErrorCollectMergeSchema(schema);
 }
 
 export function normalizeErrorExamSchema(value: unknown): ErrorExamSchema {
@@ -200,6 +401,11 @@ function sameImageSet(left: ErrorExamSchema, right: ErrorExamSchema) {
   return true;
 }
 
+interface ErrorExamImageBuffer {
+  buffer: Buffer;
+  extension: 'jpg' | 'png';
+}
+
 @Provide()
 export class ErrorExamCollectionService {
   @Inject()
@@ -211,7 +417,6 @@ export class ErrorExamCollectionService {
     structureResult: ErrorCollectStructureItem[]
   ) {
     const openid = normalizeOpenid(openidValue);
-    const requestid = randomUUID();
     const normalizedMediaId = normalizeErrorCollectMediaId(mediaId);
     let image: Awaited<ReturnType<typeof loadImage>>;
     try {
@@ -224,10 +429,10 @@ export class ErrorExamCollectionService {
       );
     }
 
-    const errorExams: string[] = [];
     const wrongQuestions = structureResult.filter(
       item => item.block_type === 'wrong_question'
     );
+    const images: ErrorExamImageBuffer[] = [];
     for (let index = 0; index < wrongQuestions.length; index += 1) {
       const cropped = cropErrorExamBuffer(
         image,
@@ -236,10 +441,202 @@ export class ErrorExamCollectionService {
       if (!cropped) {
         continue;
       }
-      const fileName = `error_exam_${requestid}_${index + 1}.jpg`;
+      images.push({ buffer: cropped, extension: 'jpg' });
+    }
+    return this.storeCollection(openid, images);
+  }
+
+  async createFromBase64List(openidValue: unknown, values: unknown) {
+    const openid = normalizeOpenid(openidValue);
+    if (!Array.isArray(values) || values.length === 0) {
+      throw new BusinessError(
+        'base64_list 必须是非空数组',
+        400,
+        'INVALID_ERROR_EXAM_IMAGES'
+      );
+    }
+    if (values.length > MAX_ERROR_EXAMS) {
+      throw new BusinessError(
+        `错题图片数量不能超过 ${MAX_ERROR_EXAMS}`,
+        400,
+        'INVALID_ERROR_EXAM_IMAGES'
+      );
+    }
+
+    const images = values.map((value, index): ErrorExamImageBuffer => {
+      try {
+        const normalized = normalizeErrorCollectMediaId(value as string);
+        const buffer = Buffer.from(normalized, 'base64');
+        return {
+          buffer,
+          extension: buffer[0] === 0x89 ? 'png' : 'jpg',
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '图片无效';
+        throw new BusinessError(
+          `第 ${index + 1} 张错题图片无效：${message}`,
+          400,
+          'INVALID_ERROR_EXAM_IMAGE'
+        );
+      }
+    });
+    const uploads = await Promise.all(
+      images.map(async ({ buffer, extension }, index) => {
+        const requestid = randomUUID();
+        const fileName = `error_collect_${requestid}_${index + 1}.${extension}`;
+        const file = buildUserOssPath(openid, fileName);
+        const uploaded = await this.ossService.uploadStream({
+          stream: Readable.from(buffer),
+          fileName: file,
+          forbidOverride: 'true',
+        });
+        if (!uploaded) {
+          throw new BusinessError(
+            `第 ${index + 1} 张错题图片上传失败`,
+            502,
+            'ERROR_COLLECT_IMAGE_UPLOAD_FAILED'
+          );
+        }
+        return {
+          requestid,
+          openid,
+          exams_pic: `${OSS_PUBLIC_DOMAIN}/${file.replace(/^\/+/, '')}`,
+        };
+      })
+    );
+
+    await ErrorCollectsModel.bulkCreate(uploads as any);
+    return {
+      openid,
+      count: uploads.length,
+      requestids: uploads.map(item => item.requestid),
+      list: uploads.map(({ requestid, exams_pic }) => ({
+        requestid,
+        exams_pic,
+      })),
+    };
+  }
+
+  async merge(
+    openidValue: unknown,
+    schemaValue: unknown,
+    requestidValue?: unknown
+  ) {
+    const openid = normalizeOpenid(openidValue);
+    const schema_content = normalizeErrorCollectMergeSchema(schemaValue);
+    const requestids = schema_content.reduce<string[]>(
+      (all, page) => all.concat(page.map(item => item.requestid)),
+      []
+    );
+    const images = (await ErrorCollectsModel.findAll({
+      attributes: ['requestid', 'exams_pic'],
+      where: {
+        requestid: requestids,
+        openid,
+      },
+      raw: true,
+    })) as unknown as Array<{
+      requestid: string;
+      exams_pic: string;
+    }>;
+    if (images.length !== requestids.length) {
+      throw new BusinessError(
+        '存在不属于当前用户或不存在的图片 requestid',
+        400,
+        'INVALID_ERROR_COLLECT_REQUEST_ID'
+      );
+    }
+
+    let record: ErrorExamCollectionModel;
+    if (requestidValue !== undefined && requestidValue !== null) {
+      const requestid = normalizeRequestId(requestidValue);
+      const existing = await ErrorExamCollectionModel.findOne({
+        where: { requestid, openid },
+      });
+      if (!existing) {
+        throw new BusinessError(
+          '错题集不存在或无权更新',
+          404,
+          'ERROR_EXAM_COLLECTION_NOT_FOUND'
+        );
+      }
+      existing.schema_content = schema_content;
+      await existing.save();
+      record = existing;
+    } else {
+      record = await ErrorExamCollectionModel.create({
+        requestid: randomUUID(),
+        openid,
+        schema_content,
+      } as any);
+    }
+    const imageMap = new Map(
+      images.map(image => [image.requestid, image.exams_pic])
+    );
+    return {
+      requestid: record.requestid,
+      schema_content,
+      pages: schema_content.map(page =>
+        page.map(item => ({
+          requestid: item.requestid,
+          height: item.height,
+          exams_pic: imageMap.get(item.requestid),
+        }))
+      ),
+    };
+  }
+
+  async getImagesByRequestIds(openidValue: unknown, requestIdsValue: unknown) {
+    const openid = normalizeOpenid(openidValue);
+    const requestids = normalizeErrorCollectRequestIds(requestIdsValue);
+    const images = (await ErrorCollectsModel.findAll({
+      attributes: ['requestid', 'exams_pic'],
+      where: {
+        requestid: requestids,
+        openid,
+      },
+      raw: true,
+    })) as unknown as Array<{
+      requestid: string;
+      exams_pic: string;
+    }>;
+    if (images.length !== requestids.length) {
+      throw new BusinessError(
+        '存在不属于当前用户或不存在的图片 requestid',
+        400,
+        'INVALID_ERROR_COLLECT_REQUEST_ID'
+      );
+    }
+
+    const imageMap = new Map(
+      images.map(image => [image.requestid, image.exams_pic])
+    );
+    return {
+      openid,
+      count: requestids.length,
+      list: requestids.map(requestid => ({
+        requestid,
+        exams_pic: imageMap.get(requestid),
+      })),
+    };
+  }
+
+  async mergeRequestIds(openidValue: unknown, schemaValue: unknown) {
+    return this.merge(openidValue, schemaValue);
+  }
+
+  private async storeCollection(
+    openid: string,
+    images: ErrorExamImageBuffer[]
+  ) {
+    const requestid = randomUUID();
+    const errorExams: string[] = [];
+    for (let index = 0; index < images.length; index += 1) {
+      const { buffer, extension } = images[index];
+      const fileName = `error_exam_${requestid}_${index + 1}.${extension}`;
       const file = buildUserOssPath(openid, fileName);
       const uploaded = await this.ossService.uploadStream({
-        stream: Readable.from(cropped),
+        stream: Readable.from(buffer),
         fileName: file,
         forbidOverride: 'true',
       });
@@ -250,9 +647,7 @@ export class ErrorExamCollectionService {
           'ERROR_EXAM_IMAGE_UPLOAD_FAILED'
         );
       }
-      errorExams.push(
-        `${OSS_PUBLIC_DOMAIN}/${file.replace(/^\/+/, '')}`
-      );
+      errorExams.push(`${OSS_PUBLIC_DOMAIN}/${file.replace(/^\/+/, '')}`);
     }
 
     const schema: ErrorExamSchema = {
@@ -274,12 +669,7 @@ export class ErrorExamCollectionService {
     const openid = normalizeOpenid(openidValue);
     const requestid = normalizeRequestId(requestidValue);
     const record = await ErrorExamCollectionModel.findOne({
-      attributes: [
-        'requestid',
-        'schema_content',
-        'created_at',
-        'updated_at',
-      ],
+      attributes: ['requestid', 'schema_content', 'created_at', 'updated_at'],
       where: { requestid, openid },
     });
     if (!record) {
@@ -289,9 +679,11 @@ export class ErrorExamCollectionService {
         'ERROR_EXAM_COLLECTION_NOT_FOUND'
       );
     }
+    const schema = normalizeErrorExamCollectionContent(record.schema_content);
     return {
       requestid: record.requestid,
-      schema: normalizeErrorExamSchema(record.schema_content),
+      schema,
+      schema_content: schema,
       created_at: record.created_at,
       updated_at: record.updated_at,
     };
@@ -313,12 +705,16 @@ export class ErrorExamCollectionService {
       ['created_at', 'DESC'],
       ['id', 'DESC'],
     ];
-    const mapRecord = (record: Record<string, any>) => ({
-      requestid: record.requestid,
-      schema: normalizeErrorExamSchema(record.schema_content),
-      created_at: record.created_at,
-      updated_at: record.updated_at,
-    });
+    const mapRecord = (record: Record<string, any>) => {
+      const schema = normalizeErrorExamCollectionContent(record.schema_content);
+      return {
+        requestid: record.requestid,
+        schema,
+        schema_content: schema,
+        created_at: record.created_at,
+        updated_at: record.updated_at,
+      };
+    };
     const paginated = pageValue !== undefined || limitValue !== undefined;
 
     if (!paginated) {
@@ -346,18 +742,15 @@ export class ErrorExamCollectionService {
       MAX_PAGE_SIZE
     );
     const offset = (page - 1) * limit;
-    const { count, rows } =
-      await ErrorExamCollectionModel.findAndCountAll({
-        attributes,
-        where: { openid },
-        order,
-        offset,
-        limit,
-        raw: true,
-      });
-    const list = (rows as unknown as Array<Record<string, any>>).map(
-      mapRecord
-    );
+    const { count, rows } = await ErrorExamCollectionModel.findAndCountAll({
+      attributes,
+      where: { openid },
+      order,
+      offset,
+      limit,
+      raw: true,
+    });
+    const list = (rows as unknown as Array<Record<string, any>>).map(mapRecord);
     return {
       openid,
       count,
