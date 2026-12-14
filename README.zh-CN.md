@@ -307,8 +307,20 @@ playwright: {
 }
 ```
 
-该配置对应 `PLAYWRIGHT_BROWSERS_PATH`。不配置时默认使用当前项目根目录下的
-`.playwright-browsers/`。
+该配置对应 `PLAYWRIGHT_BROWSERS_PATH`。不配置时使用 Playwright 系统默认缓存目录，
+Linux 为 `~/.cache/ms-playwright`。
+
+Debian Linux 上可使用脚本检查和更新 Playwright 及其 Chromium：
+
+```bash
+$ bash scripts/update-playwright.sh --check-only
+$ bash scripts/update-playwright.sh
+$ bash scripts/update-playwright.sh --with-deps
+```
+
+更新和浏览器安装成功后，脚本会同步修改 `/config/config.json` 中的
+`playwright.browsersPath`，其他配置保持不变。默认安装到当前运行用户的系统缓存目录，
+不会放到项目目录中；如果版本和浏览器都已匹配，会跳过浏览器安装。
 
 ### 内置指令
 

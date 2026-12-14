@@ -1,6 +1,5 @@
 import { Config, Destroy, Provide } from '@midwayjs/core';
 import type { Browser, BrowserContext, Page } from 'playwright';
-import { join } from 'path';
 import TurndownService = require('turndown');
 import gfm = require('turndown-plugin-gfm');
 import axios from 'axios';
@@ -1008,9 +1007,9 @@ export class PlaywrightService {
   private async getChromium() {
     if (!this.chromiumModule) {
       const configuredPath = this.playwrightConfig?.browsersPath?.trim();
-      const projectBrowsersPath = join(__dirname, '../../.playwright-browsers');
-      process.env.PLAYWRIGHT_BROWSERS_PATH =
-        configuredPath || projectBrowsersPath;
+      if (configuredPath) {
+        process.env.PLAYWRIGHT_BROWSERS_PATH = configuredPath;
+      }
       // PLAYWRIGHT_BROWSERS_PATH 必须在首次加载 Playwright 前设置
       this.chromiumModule = (await import('playwright')).chromium;
     }

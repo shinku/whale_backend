@@ -1,5 +1,4 @@
 import { PlaywrightService } from '../../src/service/PlaywrightService';
-import { join } from 'path';
 
 function createPlaywrightService() {
   const pdf = jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4'));
@@ -92,7 +91,7 @@ describe('PlaywrightService HTML to PDF', () => {
     }
   });
 
-  it('uses the project browsers directory when config is empty', async () => {
+  it('keeps the Playwright system default when config is empty', async () => {
     const previousBrowsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
     delete process.env.PLAYWRIGHT_BROWSERS_PATH;
     const { service } = createPlaywrightService();
@@ -100,9 +99,7 @@ describe('PlaywrightService HTML to PDF', () => {
 
     try {
       await expect((service as any).getChromium()).resolves.toBeDefined();
-      expect(process.env.PLAYWRIGHT_BROWSERS_PATH).toBe(
-        join(__dirname, '../../.playwright-browsers')
-      );
+      expect(process.env.PLAYWRIGHT_BROWSERS_PATH).toBeUndefined();
     } finally {
       if (previousBrowsersPath === undefined) {
         delete process.env.PLAYWRIGHT_BROWSERS_PATH;

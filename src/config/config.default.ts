@@ -129,7 +129,7 @@ export default (appInfo: MidwayAppInfo) => {
     },
     playwright: {
       // Playwright 浏览器缓存根目录，对应 PLAYWRIGHT_BROWSERS_PATH
-      // 留空时使用项目根目录下的 .playwright-browsers，也可在 /config/config.json 中覆盖
+      // 留空时使用 Playwright 系统默认目录，也可在 /config/config.json 中覆盖
       browsersPath: process.env.PLAYWRIGHT_BROWSERS_PATH || '',
     },
     /**
