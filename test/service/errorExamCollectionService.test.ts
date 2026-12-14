@@ -240,8 +240,12 @@ describe('ErrorExamCollectionService', () => {
       [{ requestid: 'requestid-3', height: 80 }],
     ];
 
-    await expect(service.merge('openid-1', schema)).resolves.toEqual({
+    await expect(
+      service.merge('openid-1', schema, undefined, '数学错题集', '高中数学')
+    ).resolves.toEqual({
       requestid: expect.any(String),
+      exam_name: '数学错题集',
+      exam_category: '高中数学',
       schema_content: schema,
       pages: [
         [
@@ -276,6 +280,8 @@ describe('ErrorExamCollectionService', () => {
     expect(create).toHaveBeenCalledWith({
       requestid: expect.any(String),
       openid: 'openid-1',
+      exam_name: '数学错题集',
+      exam_category: '高中数学',
       schema_content: schema,
     });
   });
@@ -314,6 +320,8 @@ describe('ErrorExamCollectionService', () => {
     const save = jest.fn().mockResolvedValue(undefined);
     const record = {
       requestid: 'collection-requestid-1',
+      exam_name: '数学错题集',
+      exam_category: '高中数学',
       schema_content: currentSchema,
       save,
     };
@@ -324,9 +332,17 @@ describe('ErrorExamCollectionService', () => {
     const service = new ErrorExamCollectionService();
 
     await expect(
-      service.merge('openid-1', nextSchema, 'collection-requestid-1')
+      service.merge(
+        'openid-1',
+        nextSchema,
+        'collection-requestid-1',
+        '物理错题集',
+        '高中物理'
+      )
     ).resolves.toEqual({
       requestid: 'collection-requestid-1',
+      exam_name: '物理错题集',
+      exam_category: '高中物理',
       schema_content: nextSchema,
       pages: [
         [
@@ -344,9 +360,69 @@ describe('ErrorExamCollectionService', () => {
         openid: 'openid-1',
       },
     });
+    expect(record.exam_name).toBe('物理错题集');
+    expect(record.exam_category).toBe('高中物理');
     expect(record.schema_content).toEqual(nextSchema);
     expect(save).toHaveBeenCalledTimes(1);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('preserves existing exam metadata when merge omits them', async () => {
+    const schema = [[{ requestid: 'requestid-1', height: 120 }]];
+    jest
+      .spyOn(ErrorCollectsModel, 'findAll')
+      .mockResolvedValue([
+        { requestid: 'requestid-1', exams_pic: 'https://example.com/1.jpg' },
+      ] as any);
+    const save = jest.fn().mockResolvedValue(undefined);
+    const record = {
+      requestid: 'collection-requestid-1',
+      exam_name: '数学错题集',
+      exam_category: '高中数学',
+      schema_content: [[{ requestid: 'requestid-1', height: 80 }]],
+      save,
+    };
+    jest
+      .spyOn(ErrorExamCollectionModel, 'findOne')
+      .mockResolvedValue(record as any);
+    const service = new ErrorExamCollectionService();
+
+    await expect(
+      service.merge('openid-1', schema, 'collection-requestid-1')
+    ).resolves.toMatchObject({
+      requestid: 'collection-requestid-1',
+      exam_name: '数学错题集',
+      exam_category: '高中数学',
+    });
+    expect(record.exam_name).toBe('数学错题集');
+    expect(record.exam_category).toBe('高中数学');
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects invalid exam metadata', async () => {
+    const findAll = jest.spyOn(ErrorCollectsModel, 'findAll');
+    const service = new ErrorExamCollectionService();
+    const schema = [[{ requestid: 'requestid-1', height: 100 }]];
+
+    await expect(
+      service.merge('openid-1', schema, undefined, 123, '高中数学')
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_ERROR_EXAM_COLLECTION_METADATA',
+    });
+    await expect(
+      service.merge(
+        'openid-1',
+        schema,
+        undefined,
+        '数学错题集',
+        'x'.repeat(129)
+      )
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_ERROR_EXAM_COLLECTION_METADATA',
+    });
+    expect(findAll).not.toHaveBeenCalled();
   });
 
   it('rejects updating a merge collection owned by another user', async () => {
@@ -494,6 +570,8 @@ describe('ErrorExamCollectionService', () => {
   it('finds a collection by requestid and current openid', async () => {
     jest.spyOn(ErrorExamCollectionModel, 'findOne').mockResolvedValue({
       requestid: 'requestid-1',
+      exam_name: '数学错题集',
+      exam_category: '高中数学',
       schema_content: {
         version: 1,
         pages: [
@@ -511,6 +589,8 @@ describe('ErrorExamCollectionService', () => {
       service.getByRequestId('openid-1', 'requestid-1')
     ).resolves.toMatchObject({
       requestid: 'requestid-1',
+      exam_name: '数学错题集',
+      exam_category: '高中数学',
       schema: {
         version: 1,
         pages: [
@@ -521,7 +601,14 @@ describe('ErrorExamCollectionService', () => {
       },
     });
     expect(ErrorExamCollectionModel.findOne).toHaveBeenCalledWith({
-      attributes: ['requestid', 'schema_content', 'created_at', 'updated_at'],
+      attributes: [
+        'requestid',
+        'exam_name',
+        'exam_category',
+        'schema_content',
+        'created_at',
+        'updated_at',
+      ],
       where: {
         requestid: 'requestid-1',
         openid: 'openid-1',
@@ -536,6 +623,8 @@ describe('ErrorExamCollectionService', () => {
     ];
     jest.spyOn(ErrorExamCollectionModel, 'findOne').mockResolvedValue({
       requestid: 'requestid-merged',
+      exam_name: '英语错题集',
+      exam_category: '高中英语',
       schema_content: schemaContent,
       created_at: new Date('2026-12-12T08:00:00.000Z'),
       updated_at: new Date('2026-12-12T08:01:00.000Z'),
@@ -546,6 +635,8 @@ describe('ErrorExamCollectionService', () => {
       service.getByRequestId('openid-1', 'requestid-merged')
     ).resolves.toMatchObject({
       requestid: 'requestid-merged',
+      exam_name: '英语错题集',
+      exam_category: '高中英语',
       schema: schemaContent,
       schema_content: schemaContent,
     });
@@ -555,6 +646,8 @@ describe('ErrorExamCollectionService', () => {
     const rows = [
       {
         requestid: 'requestid-2',
+        exam_name: '数学错题集',
+        exam_category: '高中数学',
         schema_content: {
           version: 1,
           pages: [{ error_exams: ['https://example.com/b.jpg'] }],
@@ -564,6 +657,8 @@ describe('ErrorExamCollectionService', () => {
       },
       {
         requestid: 'requestid-1',
+        exam_name: null,
+        exam_category: null,
         schema_content: {
           version: 1,
           pages: [{ error_exams: ['https://example.com/a.jpg'] }],
@@ -583,10 +678,28 @@ describe('ErrorExamCollectionService', () => {
       page: null,
       limit: null,
       hasMore: false,
-      list: [{ requestid: 'requestid-2' }, { requestid: 'requestid-1' }],
+      list: [
+        {
+          requestid: 'requestid-2',
+          exam_name: '数学错题集',
+          exam_category: '高中数学',
+        },
+        {
+          requestid: 'requestid-1',
+          exam_name: null,
+          exam_category: null,
+        },
+      ],
     });
     expect(findAll).toHaveBeenCalledWith({
-      attributes: ['requestid', 'schema_content', 'created_at', 'updated_at'],
+      attributes: [
+        'requestid',
+        'exam_name',
+        'exam_category',
+        'schema_content',
+        'created_at',
+        'updated_at',
+      ],
       where: { openid: 'openid-1' },
       order: [
         ['created_at', 'DESC'],
@@ -604,6 +717,8 @@ describe('ErrorExamCollectionService', () => {
         rows: [
           {
             requestid: 'requestid-21',
+            exam_name: '物理错题集',
+            exam_category: '高中物理',
             schema_content: {
               version: 1,
               pages: [{ error_exams: [] }],
@@ -624,9 +739,24 @@ describe('ErrorExamCollectionService', () => {
       limit: 10,
       offset: 20,
       hasMore: false,
+      list: [
+        {
+          requestid: 'requestid-21',
+          exam_name: '物理错题集',
+          exam_category: '高中物理',
+        },
+      ],
     });
     expect(findAndCountAll).toHaveBeenCalledWith(
       expect.objectContaining({
+        attributes: [
+          'requestid',
+          'exam_name',
+          'exam_category',
+          'schema_content',
+          'created_at',
+          'updated_at',
+        ],
         where: { openid: 'openid-1' },
         offset: 20,
         limit: 10,

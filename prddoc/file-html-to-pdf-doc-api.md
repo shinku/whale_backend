@@ -41,11 +41,19 @@
 | ------------------ | ------- | ---- | ------- | --------------------------------------------------------- |
 | `html`             | string  | 是   | -       | 完整 HTML 文档或片段，片段会被浏览器自动补全 `html/body`  |
 | `format`           | string  | 否   | `A4`    | 纸张尺寸，常用 `A4` / `A3` / `Letter`                     |
+| `width`            | string \| number | 否 | `210mm` | 自定义纸张宽度；支持 `mm`、`cm`、`in`、`px` 等单位       |
+| `height`           | string \| number | 否 | `297mm` | 自定义纸张高度；支持 `mm`、`cm`、`in`、`px` 等单位       |
 | `landscape`        | boolean | 否   | `false` | 是否横向                                                  |
 | `print_background` | boolean | 否   | `true`  | 是否打印背景色/背景图。传 `false` 时 CSS 背景、色块会丢失 |
 | `lane`             | string  | 否   | `whale` | 业务线标识，一般前端不用传                                |
 
 页边距固定为 上下 12mm、左右 10mm，暂不可配。
+
+纸张尺寸规则：
+
+- `width`、`height` 都不传时，使用 `format`，`format` 也不传则默认 `A4`；
+- 传入 `width` / `height` 时按自定义尺寸打印，此时 `format` 不生效；
+- 只传其中一个时，另一个使用默认 A4 对应尺寸（宽度 `210mm`、高度 `297mm`）。
 
 ### 2.3 html_to_doc 请求体
 
@@ -80,7 +88,8 @@ curl -X POST 'http://localhost:7001/api/file/html_to_pdf' \
   -H 'x-user-id: <用户openid>' \
   -d '{
     "html": "<h1 style=\"color:#c00\">标题</h1><p>正文</p>",
-    "format": "A4",
+    "width": "120mm",
+    "height": "180mm",
     "landscape": false,
     "print_background": true
   }'
@@ -117,6 +126,8 @@ async function htmlToPdf(html, options = {}) {
     body: JSON.stringify({
       html,
       format: options.format, // 'A4' | 'A3' | 'Letter'
+      width: options.width, // 可选，例如 '120mm'
+      height: options.height, // 可选，例如 '180mm'
       landscape: options.landscape, // boolean
       print_background: options.printBackground, // boolean，默认 true
     }),

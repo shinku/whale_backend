@@ -29,6 +29,13 @@ ALTER TABLE `banner`
   ADD COLUMN `bannerIndex` int NOT NULL DEFAULT 0
     COMMENT 'banner 栏目排序' AFTER `innerPageIndex`;
 
+-- error_exam_collection 增加试卷名称和试卷分类。历史数据保持 NULL。
+ALTER TABLE `error_exam_collection`
+  ADD COLUMN `exam_name` varchar(128) DEFAULT NULL
+    COMMENT '试卷名称' AFTER `openid`,
+  ADD COLUMN `exam_category` varchar(128) DEFAULT NULL
+    COMMENT '试卷分类' AFTER `exam_name`;
+
 -- ---------------------------------------------------------------------------
 -- 2. 新增表
 -- ---------------------------------------------------------------------------
@@ -51,6 +58,8 @@ CREATE TABLE IF NOT EXISTS `error_exam_collection` (
   `requestid` varchar(64) NOT NULL
     COMMENT '接口返回给前端的唯一请求 id（uuid）',
   `openid` varchar(128) NOT NULL COMMENT '创建错题集的用户 openid',
+  `exam_name` varchar(128) DEFAULT NULL COMMENT '试卷名称',
+  `exam_category` varchar(128) DEFAULT NULL COMMENT '试卷分类',
   `schema_content` json NOT NULL
     COMMENT '错题集页面数据 { version, pages }',
   `created_at` datetime NOT NULL,

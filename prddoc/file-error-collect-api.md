@@ -336,6 +336,8 @@ x-user-id: <当前用户 openid>
 ```json
 {
   "requestid": "382e509f-283a-40c0-a02e-112cd976fe0b",
+  "exam_name": "数学错题集",
+  "exam_category": "高中数学",
   "schema_content": [
     [
       {
@@ -360,6 +362,8 @@ x-user-id: <当前用户 openid>
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `requestid` | `string` | 否 | 要更新的错题集 requestid；不传时新建错题集 |
+| `exam_name` | `string \| null` | 否 | 试卷名称，最长 128 个字符；传 `null` 或空字符串可清空 |
+| `exam_category` | `string \| null` | 否 | 试卷分类，最长 128 个字符；传 `null` 或空字符串可清空 |
 | `schema_content` | `ErrorCollectMergeSchema` | 是 | 外层数组表示页，内层数组表示该页每道题 |
 | `schema_content[][].requestid` | `string` | 是 | 对应 `error_collects.requestid` |
 | `schema_content[][].height` | `number` | 是 | 该题在当前页占用的显示高度，需大于 `0` 且不超过 `100000` |
@@ -387,11 +391,14 @@ x-user-id: <当前用户 openid>
 
 - 表：`error_exam_collection`；
 - `schema_content`：原样保存请求中的 `{ requestid, height }[][]`；
+- `exam_name`、`exam_category`：保存请求中的试卷名称和试卷分类，未传时为 `null`；
 - `requestid`：新生成的错题集 UUID；
 - `openid`：当前用户 openid。
 
-传入 `requestid` 时，merge 会更新该错题集的 `schema_content`，错题集 requestid
-保持不变。目标错题集不存在或属于其他用户时返回 `ERROR_EXAM_COLLECTION_NOT_FOUND`。
+传入 `requestid` 时，merge 会更新该错题集的 `schema_content`；传入
+`exam_name` 或 `exam_category` 时同步修改对应字段，未传的字段保留原值。错题集
+requestid 保持不变。目标错题集不存在或属于其他用户时返回
+`ERROR_EXAM_COLLECTION_NOT_FOUND`。
 
 `error_collects` 只保存单张图片记录，不保存页面分组。
 
@@ -401,7 +408,9 @@ x-user-id: <当前用户 openid>
 async function mergeErrorCollectImages(
   schemaContent: ErrorCollectMergeSchema,
   userId: string,
-  requestid?: string
+  requestid?: string,
+  examName?: string | null,
+  examCategory?: string | null
 ) {
   const response = await fetch('/api/error_collect/merge', {
     method: 'POST',
@@ -411,6 +420,8 @@ async function mergeErrorCollectImages(
     },
     body: JSON.stringify({
       ...(requestid ? { requestid } : {}),
+      ...(examName !== undefined ? { exam_name: examName } : {}),
+      ...(examCategory !== undefined ? { exam_category: examCategory } : {}),
       schema_content: schemaContent,
     }),
   });
@@ -431,6 +442,8 @@ async function mergeErrorCollectImages(
   "status": 200,
   "data": {
     "requestid": "382e509f-283a-40c0-a02e-112cd976fe0b",
+    "exam_name": "数学错题集",
+    "exam_category": "高中数学",
     "schema_content": [
       [
         {
@@ -477,6 +490,8 @@ async function mergeErrorCollectImages(
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `requestid` | `string` | 合并后的错题集 UUID |
+| `exam_name` | `string \| null` | 试卷名称 |
+| `exam_category` | `string \| null` | 试卷分类 |
 | `schema_content` | `ErrorCollectMergeSchema` | 已保存的页面、每题 requestid 和高度 |
 | `pages` | `ErrorCollectPageImage[][]` | 按页面展开的图片地址、高度，便于前端直接渲染 |
 
@@ -599,6 +614,8 @@ GET /api/error_collect?openid=<openid>&page=1&limit=20
     "list": [
       {
         "requestid": "382e509f-283a-40c0-a02e-112cd976fe0b",
+        "exam_name": "数学错题集",
+        "exam_category": "高中数学",
         "schema": [
           [
             {
@@ -686,6 +703,8 @@ x-user-id: <当前用户 openid>
   "status": 200,
   "data": {
     "requestid": "382e509f-283a-40c0-a02e-112cd976fe0b",
+    "exam_name": "数学错题集",
+    "exam_category": "高中数学",
     "schema": [
       [
         {
@@ -801,12 +820,15 @@ merge 生成的 `{ requestid, height }[][]` 错题集不支持调用该接口。
 | `id` | `bigint unsigned` | 自增主键 |
 | `requestid` | `varchar(64)` | 错题集 UUID，唯一索引 |
 | `openid` | `varchar(128)` | 当前用户 openid，普通索引 |
+| `exam_name` | `varchar(128)` | 试卷名称，可为 `NULL` |
+| `exam_category` | `varchar(128)` | 试卷分类，可为 `NULL` |
 | `schema_content` | `json` | merge 后为 `{ requestid, height }[][]` |
 | `created_at` | `datetime` | 创建时间 |
 | `updated_at` | `datetime` | 更新时间 |
 
 迁移文件：
 
+- `prddoc/migrations/20261214-add-error-exam-collection-metadata.sql`
 - `prddoc/migrations/20261212-create-error-collects.sql`
 - `prddoc/prod-schema-update.sql`
 
@@ -834,6 +856,7 @@ merge 生成的 `{ requestid, height }[][]` 错题集不支持调用该接口。
 | `INVALID_ERROR_EXAM_IMAGE` | `400` | 某张图片格式、大小或内容无效 |
 | `ERROR_COLLECT_IMAGE_UPLOAD_FAILED` | `502` | 单张错题图片上传 OSS 失败 |
 | `INVALID_ERROR_COLLECT_MERGE_SCHEMA` | `400` | `schema_content` 结构或 `height` 无效，或页数/数量超限 |
+| `INVALID_ERROR_EXAM_COLLECTION_METADATA` | `400` | `exam_name` 或 `exam_category` 类型错误或长度超过 128 |
 | `INVALID_ERROR_COLLECT_REQUEST_IDS` | `400` | `requestids` 为空、类型错误、包含无效值或数量超限 |
 | `DUPLICATE_ERROR_COLLECT_REQUEST_ID` | `400` | merge 或图片查询中同一个 requestid 重复出现 |
 | `INVALID_ERROR_COLLECT_REQUEST_ID` | `400` | requestid 不存在或不属于当前用户 |

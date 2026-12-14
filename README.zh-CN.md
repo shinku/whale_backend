@@ -288,6 +288,28 @@ $ npm start
 $ npm stop
 ```
 
+Playwright 浏览器由运行机器自行安装，不随构建产物打包。如需指定浏览器缓存目录，可在
+配置中设置：
+
+```js
+playwright: {
+  browsersPath: '/data/ms-playwright',
+}
+```
+
+线上使用 `/config/config.json` 时，对应配置为：
+
+```json
+{
+  "playwright": {
+    "browsersPath": "/data/ms-playwright"
+  }
+}
+```
+
+该配置对应 `PLAYWRIGHT_BROWSERS_PATH`。不配置时默认使用当前项目根目录下的
+`.playwright-browsers/`。
+
 ### 内置指令
 
 - 使用 `npm run lint` 来做代码风格检查。

@@ -566,14 +566,16 @@ implements `pdf2doc_textin`. Always pass the explicit query value in clients.
 ```json
 {
   "html": "<h1>标题</h1><p>正文</p>",
-  "format": "A4",
+  "width": "120mm",
+  "height": "180mm",
   "landscape": false,
   "print_background": true
 }
 ```
 
 - `html` is required.
-- `format`: `A4`, `A3`, or `Letter`.
+- `width` / `height`: optional custom paper size with units; when omitted, `format` is used.
+- `format`: `A4`, `A3`, or `Letter`; defaults to `A4` when `width` / `height` are omitted.
 - Response `data` is a relative PDF path.
 
 `POST /api/file/html_to_doc`

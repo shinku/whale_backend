@@ -19,6 +19,7 @@ import { buildUserOssPath } from './utils/file';
 const OSS_PUBLIC_DOMAIN = 'https://fms.whalepea.com';
 const MAX_PAGES = 100;
 const MAX_ERROR_EXAMS = 200;
+const MAX_EXAM_METADATA_LENGTH = 128;
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
 
@@ -35,6 +36,34 @@ function parseSchemaValue(value: unknown): unknown {
   } catch {
     throw invalidSchema();
   }
+}
+
+function normalizeErrorExamMetadata(
+  value: unknown,
+  field: 'exam_name' | 'exam_category'
+): string | null | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== 'string') {
+    throw new BusinessError(
+      `${field} 必须是字符串`,
+      400,
+      'INVALID_ERROR_EXAM_COLLECTION_METADATA'
+    );
+  }
+  const normalized = value.trim();
+  if (normalized.length > MAX_EXAM_METADATA_LENGTH) {
+    throw new BusinessError(
+      `${field} 长度不能超过 ${MAX_EXAM_METADATA_LENGTH}`,
+      400,
+      'INVALID_ERROR_EXAM_COLLECTION_METADATA'
+    );
+  }
+  return normalized || null;
 }
 
 export function normalizeErrorCollectMergeSchema(
@@ -520,10 +549,17 @@ export class ErrorExamCollectionService {
   async merge(
     openidValue: unknown,
     schemaValue: unknown,
-    requestidValue?: unknown
+    requestidValue?: unknown,
+    examNameValue?: unknown,
+    examCategoryValue?: unknown
   ) {
     const openid = normalizeOpenid(openidValue);
     const schema_content = normalizeErrorCollectMergeSchema(schemaValue);
+    const exam_name = normalizeErrorExamMetadata(examNameValue, 'exam_name');
+    const exam_category = normalizeErrorExamMetadata(
+      examCategoryValue,
+      'exam_category'
+    );
     const requestids = schema_content.reduce<string[]>(
       (all, page) => all.concat(page.map(item => item.requestid)),
       []
@@ -561,12 +597,20 @@ export class ErrorExamCollectionService {
         );
       }
       existing.schema_content = schema_content;
+      if (exam_name !== undefined) {
+        existing.exam_name = exam_name;
+      }
+      if (exam_category !== undefined) {
+        existing.exam_category = exam_category;
+      }
       await existing.save();
       record = existing;
     } else {
       record = await ErrorExamCollectionModel.create({
         requestid: randomUUID(),
         openid,
+        exam_name: exam_name ?? null,
+        exam_category: exam_category ?? null,
         schema_content,
       } as any);
     }
@@ -575,6 +619,8 @@ export class ErrorExamCollectionService {
     );
     return {
       requestid: record.requestid,
+      exam_name: record.exam_name ?? exam_name ?? null,
+      exam_category: record.exam_category ?? exam_category ?? null,
       schema_content,
       pages: schema_content.map(page =>
         page.map(item => ({
@@ -669,7 +715,14 @@ export class ErrorExamCollectionService {
     const openid = normalizeOpenid(openidValue);
     const requestid = normalizeRequestId(requestidValue);
     const record = await ErrorExamCollectionModel.findOne({
-      attributes: ['requestid', 'schema_content', 'created_at', 'updated_at'],
+      attributes: [
+        'requestid',
+        'exam_name',
+        'exam_category',
+        'schema_content',
+        'created_at',
+        'updated_at',
+      ],
       where: { requestid, openid },
     });
     if (!record) {
@@ -682,6 +735,8 @@ export class ErrorExamCollectionService {
     const schema = normalizeErrorExamCollectionContent(record.schema_content);
     return {
       requestid: record.requestid,
+      exam_name: record.exam_name ?? null,
+      exam_category: record.exam_category ?? null,
       schema,
       schema_content: schema,
       created_at: record.created_at,
@@ -697,6 +752,8 @@ export class ErrorExamCollectionService {
     const openid = normalizeOpenid(openidValue);
     const attributes = [
       'requestid',
+      'exam_name',
+      'exam_category',
       'schema_content',
       'created_at',
       'updated_at',
@@ -709,6 +766,8 @@ export class ErrorExamCollectionService {
       const schema = normalizeErrorExamCollectionContent(record.schema_content);
       return {
         requestid: record.requestid,
+        exam_name: record.exam_name ?? null,
+        exam_category: record.exam_category ?? null,
         schema,
         schema_content: schema,
         created_at: record.created_at,

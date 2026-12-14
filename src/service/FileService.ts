@@ -47,6 +47,8 @@ export class FileService {
     html: string,
     options?: {
       format?: 'A4' | 'A3' | 'Letter';
+      width?: string | number;
+      height?: string | number;
       landscape?: boolean;
       printBackground?: boolean;
     }

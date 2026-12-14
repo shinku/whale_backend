@@ -285,7 +285,11 @@ describe('ErrorCollectController', () => {
       ],
       [{ requestid: 'requestid-3', height: 80 }],
     ];
-    const controller = createController({ schema_content: schemaContent });
+    const controller = createController({
+      exam_name: '数学错题集',
+      exam_category: '高中数学',
+      schema_content: schemaContent,
+    });
     const merged = {
       requestid: 'merged-requestid-1',
       schema_content: schemaContent,
@@ -301,7 +305,9 @@ describe('ErrorCollectController', () => {
     expect(controller.errorExamCollectionService.merge).toHaveBeenCalledWith(
       'openid-1',
       schemaContent,
-      undefined
+      undefined,
+      '数学错题集',
+      '高中数学'
     );
   });
 
@@ -309,6 +315,8 @@ describe('ErrorCollectController', () => {
     const schemaContent = [[{ requestid: 'requestid-1', height: 120 }]];
     const controller = createController({
       requestid: 'collection-requestid-1',
+      exam_name: '物理错题集',
+      exam_category: '高中物理',
       schema_content: schemaContent,
     });
     const merged = {
@@ -326,7 +334,9 @@ describe('ErrorCollectController', () => {
     expect(controller.errorExamCollectionService.merge).toHaveBeenCalledWith(
       'openid-1',
       schemaContent,
-      'collection-requestid-1'
+      'collection-requestid-1',
+      '物理错题集',
+      '高中物理'
     );
   });
 
@@ -395,16 +405,28 @@ describe('ErrorCollectController', () => {
     controller.errorExamCollectionService = {
       listByOpenid: jest.fn().mockResolvedValue({
         openid: 'openid-1',
-        count: 12,
-        list: [],
+        count: 1,
+        list: [
+          {
+            requestid: 'requestid-1',
+            exam_name: '物理错题集',
+            exam_category: '高中物理',
+          },
+        ],
       }),
     } as any;
 
     await expect(controller.listErrorExamCollections()).resolves.toEqual({
       data: {
         openid: 'openid-1',
-        count: 12,
-        list: [],
+        count: 1,
+        list: [
+          {
+            requestid: 'requestid-1',
+            exam_name: '物理错题集',
+            exam_category: '高中物理',
+          },
+        ],
       },
     });
     expect(

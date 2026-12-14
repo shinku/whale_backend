@@ -66,6 +66,22 @@ export class ErrorExamCollectionModel extends Model {
   openid!: string;
 
   @Column({
+    type: DataType.STRING(128),
+    allowNull: true,
+    field: 'exam_name',
+    comment: '试卷名称',
+  })
+  exam_name!: string | null;
+
+  @Column({
+    type: DataType.STRING(128),
+    allowNull: true,
+    field: 'exam_category',
+    comment: '试卷分类',
+  })
+  exam_category!: string | null;
+
+  @Column({
     type: DataType.JSON,
     allowNull: false,
     field: 'schema_content',

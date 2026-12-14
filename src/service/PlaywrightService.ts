@@ -1,5 +1,6 @@
 import { Config, Destroy, Provide } from '@midwayjs/core';
-import { Browser, BrowserContext, Page, chromium } from 'playwright';
+import type { Browser, BrowserContext, Page } from 'playwright';
+import { join } from 'path';
 import TurndownService = require('turndown');
 import gfm = require('turndown-plugin-gfm');
 import axios from 'axios';
@@ -981,11 +982,19 @@ export class PlaywrightService {
   @Config('eduNews')
   config!: IEduNewsConfig;
 
+  @Config('playwright')
+  playwrightConfig!: {
+    /** Playwright 浏览器缓存根目录，对应 PLAYWRIGHT_BROWSERS_PATH */
+    browsersPath?: string;
+  };
+
   private browser: Browser | null = null;
 
   private context: BrowserContext | null = null;
 
   private opening: Promise<BrowserContext> | null = null;
+
+  private chromiumModule?: typeof import('playwright')['chromium'];
 
   private get timeout() {
     return this.config?.timeout || 30000;
@@ -996,7 +1005,20 @@ export class PlaywrightService {
     return args && args.length ? args : DEFAULT_LAUNCH_ARGS;
   }
 
+  private async getChromium() {
+    if (!this.chromiumModule) {
+      const configuredPath = this.playwrightConfig?.browsersPath?.trim();
+      const projectBrowsersPath = join(__dirname, '../../.playwright-browsers');
+      process.env.PLAYWRIGHT_BROWSERS_PATH =
+        configuredPath || projectBrowsersPath;
+      // PLAYWRIGHT_BROWSERS_PATH 必须在首次加载 Playwright 前设置
+      this.chromiumModule = (await import('playwright')).chromium;
+    }
+    return this.chromiumModule;
+  }
+
   private async launch(extraArgs: string[] = []) {
+    const chromium = await this.getChromium();
     return chromium.launch({
       headless: this.config?.headless !== false,
       args: [...this.launchArgs, ...extraArgs],
@@ -1021,7 +1043,7 @@ export class PlaywrightService {
   private async openContext(): Promise<BrowserContext> {
     try {
       this.browser = await this.launch();
-    } catch (e:any) {
+    } catch (e: any) {
       // 受限沙箱（容器 / CI）里 chromium 多进程启动可能被拒绝，降级单进程再试一次
       console.warn(
         '[eduNews] chromium 常规模式启动失败，降级 single-process 重试：',
@@ -1052,6 +1074,10 @@ export class PlaywrightService {
     html: string,
     options: {
       format?: 'A4' | 'A3' | 'Letter';
+      /** 自定义纸张宽度，不传时使用 format 或默认 A4 */
+      width?: string | number;
+      /** 自定义纸张高度，不传时使用 format 或默认 A4 */
+      height?: string | number;
       landscape?: boolean;
       printBackground?: boolean;
       margin?: {
@@ -1069,8 +1095,28 @@ export class PlaywrightService {
         waitUntil: 'networkidle',
         timeout: this.timeout,
       });
+      const width =
+        options.width === undefined ||
+        options.width === null ||
+        options.width === ''
+          ? undefined
+          : options.width;
+      const height =
+        options.height === undefined ||
+        options.height === null ||
+        options.height === ''
+          ? undefined
+          : options.height;
+      const hasCustomSize = width !== undefined || height !== undefined;
       const pdf = await page.pdf({
-        format: options.format || 'A4',
+        ...(hasCustomSize
+          ? {
+              width: width ?? '210mm',
+              height: height ?? '297mm',
+            }
+          : {
+              format: options.format || 'A4',
+            }),
         landscape: options.landscape || false,
         // 默认打印背景色/图，否则 CSS 背景、色块会丢失
         printBackground: options.printBackground !== false,

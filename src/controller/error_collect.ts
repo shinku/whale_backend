@@ -161,6 +161,8 @@ export class ErrorCollectController {
    * 将图片 requestid 按页面分组，新建或更新错题集 schema_content。
    * {
    *  "requestid": "已存在的错题集 requestid，可选",
+   *  "exam_name": "试卷名称",
+   *  "exam_category": "试卷分类",
    *  "schema_content": [
    *    [{ "requestid": "requestid-1", "height": 100 }]
    *  ]
@@ -172,14 +174,14 @@ export class ErrorCollectController {
   async mergeErrorExams() {
     const body = this.ctx.request.body || {};
     const requestid = Array.isArray(body) ? undefined : body.requestid;
-    const schemaValue = Array.isArray(body)
-      ? body
-      : body.schema_content ?? body.schema ?? body.pages ?? body.requestids;
+    const schemaValue = body.schema_content;
     return {
       data: await this.errorExamCollectionService.merge(
         this.requireUserId(),
         schemaValue,
-        requestid
+        requestid,
+        body.exam_name,
+        body.exam_category
       ),
     };
   }
@@ -227,10 +229,7 @@ export class ErrorCollectController {
     return userId;
   }
 
-  private async saveCorrectedErrorCollectImage(
-    image: Buffer,
-    userId: string
-  ) {
+  private async saveCorrectedErrorCollectImage(image: Buffer, userId: string) {
     return this.uploadErrorCollectImage(
       image,
       userId,
@@ -257,9 +256,9 @@ export class ErrorCollectController {
         'ERROR_COLLECT_IMAGE_UPLOAD_FAILED'
       );
     }
-    return `${this.ossService.mainDomain.replace(
-      /\/+$/,
+    return `${this.ossService.mainDomain.replace(/\/+$/, '')}/${file.replace(
+      /^\/+/,
       ''
-    )}/${file.replace(/^\/+/, '')}`;
+    )}`;
   }
 }

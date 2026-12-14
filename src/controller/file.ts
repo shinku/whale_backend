@@ -539,6 +539,8 @@ export class FileController {
    * HTML 转 PDF
    * {
    *  "html": "<h1>标题</h1><p>正文</p>",
+   *  "width": "210mm",
+   *  "height": "297mm",
    *  "landscape": false
    * }
    */
@@ -553,6 +555,8 @@ export class FileController {
           landscape: this.ctx.request.body.landscape,
           printBackground: this.ctx.request.body.print_background,
           format: this.ctx.request.body.format,
+          width: this.ctx.request.body.width,
+          height: this.ctx.request.body.height,
         }),
     });
   }
