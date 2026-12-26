@@ -21,6 +21,16 @@ export const VIP_ORDER_STATUS = {
 export type VipOrderStatus =
   (typeof VIP_ORDER_STATUS)[keyof typeof VIP_ORDER_STATUS];
 
+export const VIP_PAYMENT_TYPES = {
+  WX_JSAPI: 'WX_JSAPI',
+  WX_MWEB_H5: 'WX_MWEB_H5',
+  VIRTUAL_PAY: 'VIRTUAL_PAY',
+  GRANT: 'GRANT',
+} as const;
+
+export type VipPaymentType =
+  (typeof VIP_PAYMENT_TYPES)[keyof typeof VIP_PAYMENT_TYPES];
+
 export const VIP_REFUND_STATUS = {
   CREATING: 'CREATING',
   PROCESSING: 'PROCESSING',

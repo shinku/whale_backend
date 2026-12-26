@@ -12,6 +12,9 @@ interface WxPayConfig {
   apiV3Key: string;
   notifyUrl: string;
   refundNotifyUrl: string;
+  h5ReturnUrl: string;
+  h5AppName: string;
+  h5AppUrl: string;
   platformCertPath: string;
   platformSerialNo: string;
   apiBaseUrl: string;
@@ -37,6 +40,7 @@ export interface WxTransaction {
   payer?: {
     openid?: string;
   };
+  trade_type?: string;
   success_time?: string;
   trade_state_desc?: string;
   [key: string]: unknown;
@@ -114,6 +118,97 @@ export class WxPayService {
       );
     }
     return result.prepay_id;
+  }
+
+  async createH5Order(params: {
+    outTradeNo: string;
+    description: string;
+    amountCents: number;
+    payerClientIp: string;
+    expiresAt: Date;
+  }) {
+    if (!this.config.h5ReturnUrl) {
+      throw new BusinessError(
+        '微信 H5 支付回跳地址未配置',
+        503,
+        'WX_H5_RETURN_URL_NOT_CONFIGURED'
+      );
+    }
+
+    let returnUrl: URL;
+    try {
+      returnUrl = new URL(this.config.h5ReturnUrl);
+    } catch {
+      throw new BusinessError(
+        '微信 H5 支付回跳地址配置无效',
+        503,
+        'WX_H5_RETURN_URL_INVALID'
+      );
+    }
+    if (
+      process.env.NODE_ENV === 'production' &&
+      returnUrl.protocol !== 'https:'
+    ) {
+      throw new BusinessError(
+        '微信 H5 支付回跳地址必须使用 HTTPS',
+        503,
+        'WX_H5_RETURN_URL_NOT_HTTPS'
+      );
+    }
+    returnUrl.searchParams.set('orderNo', params.outTradeNo);
+
+    const result = await this.request<{ h5_url?: string }>(
+      'POST',
+      '/v3/pay/transactions/h5',
+      {
+        appid: this.config.appId,
+        mchid: this.config.mchId,
+        description: params.description.slice(0, 127),
+        out_trade_no: params.outTradeNo,
+        time_expire: this.formatWechatPayTime(params.expiresAt),
+        notify_url: this.config.notifyUrl,
+        amount: {
+          total: params.amountCents,
+          currency: 'CNY',
+        },
+        scene_info: {
+          payer_client_ip: params.payerClientIp,
+          h5_info: {
+            type: 'Wap',
+            app_name: (this.config.h5AppName || '鲸鱼会员').slice(0, 64),
+            app_url:
+              this.config.h5AppUrl ||
+              `${returnUrl.origin}${returnUrl.pathname}`,
+          },
+        },
+        attach: 'vip-h5',
+      }
+    );
+    if (!result.h5_url) {
+      throw new BusinessError(
+        '微信 H5 下单未返回跳转地址',
+        502,
+        'WX_NO_H5_URL'
+      );
+    }
+
+    try {
+      const h5Url = new URL(result.h5_url);
+      if (h5Url.protocol !== 'https:') {
+        throw new Error('invalid protocol');
+      }
+    } catch {
+      throw new BusinessError(
+        '微信 H5 下单返回地址无效',
+        502,
+        'WX_H5_URL_INVALID'
+      );
+    }
+
+    const separator = result.h5_url.includes('?') ? '&' : '?';
+    return `${result.h5_url}${separator}redirect_url=${encodeURIComponent(
+      returnUrl.toString()
+    )}`;
   }
 
   buildMiniProgramPayParams(prepayId: string) {
@@ -470,6 +565,20 @@ export class WxPayService {
       .toString('base64');
   }
 
+  private formatWechatPayTime(date: Date) {
+    if (Number.isNaN(date.getTime())) {
+      throw new BusinessError('微信支付订单过期时间无效', 500);
+    }
+    const shanghai = new Date(date.getTime() + 8 * 60 * 60 * 1000);
+    const year = shanghai.getUTCFullYear();
+    const month = String(shanghai.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(shanghai.getUTCDate()).padStart(2, '0');
+    const hour = String(shanghai.getUTCHours()).padStart(2, '0');
+    const minute = String(shanghai.getUTCMinutes()).padStart(2, '0');
+    const second = String(shanghai.getUTCSeconds()).padStart(2, '0');
+    return `${year}-${month}-${day}T${hour}:${minute}:${second}+08:00`;
+  }
+
   private assertConfigured() {
     if (
       !this.config?.appId ||
@@ -499,6 +608,12 @@ export class WxPayService {
     }
     if (code === 'ORDER_CLOSED') {
       return '订单已关闭，请重新下单';
+    }
+    if (code === 'NO_AUTH') {
+      return '当前小程序尚未开通微信 H5 支付权限';
+    }
+    if (code === 'APPID_MCHID_NOT_MATCH') {
+      return '微信支付商户号与小程序 AppID 未绑定';
     }
     return '微信支付下单失败，请稍后重试';
   }

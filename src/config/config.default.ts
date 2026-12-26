@@ -93,6 +93,10 @@ export default (appInfo: MidwayAppInfo) => {
       apiV3Key: process.env.WX_PAY_API_V3_KEY || '',
       notifyUrl: process.env.WX_PAY_NOTIFY_URL || '',
       refundNotifyUrl: process.env.WX_PAY_REFUND_NOTIFY_URL || '',
+      h5ReturnUrl:
+        process.env.WX_PAY_H5_RETURN_URL || 'https://www.whalepea.com/vip-pay',
+      h5AppName: process.env.WX_PAY_H5_APP_NAME || '鲸鱼会员',
+      h5AppUrl: process.env.WX_PAY_H5_APP_URL || 'https://www.whalepea.com/',
       platformCertPath: process.env.WX_PAY_PLATFORM_CERT_PATH || '',
       platformSerialNo: process.env.WX_PAY_PLATFORM_SERIAL_NO || '',
       apiBaseUrl:

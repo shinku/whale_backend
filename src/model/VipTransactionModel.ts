@@ -49,6 +49,13 @@ export class VipTransactionModel extends Model {
   user_id!: string;
 
   @Column({
+    type: DataType.STRING(24),
+    allowNull: true,
+    comment: 'WX_JSAPI|WX_MWEB_H5|VIRTUAL_PAY|GRANT',
+  })
+  payment_type!: string | null;
+
+  @Column({
     type: DataType.STRING(64),
     allowNull: false,
   })

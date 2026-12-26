@@ -1,5 +1,6 @@
 import { Inject, Provide } from '@midwayjs/core';
-import { randomInt } from 'crypto';
+import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
+import { isIP } from 'net';
 import { Op, Transaction } from 'sequelize';
 import { BusinessError } from '../core/errors';
 import {
@@ -7,8 +8,10 @@ import {
   isVipActive,
   isVipMemberType,
   VIP_ORDER_STATUS,
+  VIP_PAYMENT_TYPES,
   VIP_PLAN_DEFINITIONS,
   VIP_REFUND_STATUS,
+  VipPaymentType,
   VIRTUAL_PAY_VIP_PRODUCTS,
   VipMemberType,
   VipVirtualPayProductId,
@@ -48,9 +51,17 @@ export interface VirtualPayVipPurchase {
   transactionId?: string;
 }
 
+export interface H5VipOrderInput {
+  planId?: string;
+  quantity?: number;
+  clientIp?: string;
+  clientSessionId?: string;
+}
+
 const DUPLICATE_ORDER_WINDOW_MS = 10 * 1000;
 const ACTIVE_QUERY_DELAY_MS = 3 * 1000;
 const ORDER_CLOSE_AFTER_MS = 2 * 60 * 60 * 1000;
+const H5_ORDER_ACTIVE_QUERY_INTERVAL_MS = 10 * 1000;
 const REFUND_QUERY_DELAY_MS = 30 * 1000;
 const VIP_TYPE_NAMES: Record<string, string> = {
   guest: '体验会员',
@@ -236,7 +247,11 @@ export class VipService {
       durationDays,
       priceCents,
     };
-    const order = await this.createLocalOrder(openid, snapshot);
+    const order = await this.createLocalOrder(
+      openid,
+      snapshot,
+      VIP_PAYMENT_TYPES.WX_JSAPI
+    );
 
     try {
       const prepayId = await this.wxPayService.createJsapiOrder({
@@ -273,6 +288,183 @@ export class VipService {
       });
       throw error;
     }
+  }
+
+  async createH5Order(input: H5VipOrderInput) {
+    if (input.quantity !== undefined && Number(input.quantity) !== 1) {
+      throw new BusinessError('本期仅支持单份购买');
+    }
+    if (!input.planId || typeof input.planId !== 'string') {
+      throw new BusinessError('请选择会员套餐');
+    }
+    const clientIp = String(input.clientIp || '').trim();
+    if (!clientIp || clientIp.length > 45 || !isIP(clientIp)) {
+      throw new BusinessError(
+        '无法获取有效的客户端 IP',
+        400,
+        'INVALID_CLIENT_IP'
+      );
+    }
+    const clientSessionId = String(input.clientSessionId || '').trim();
+    if (
+      !clientSessionId ||
+      clientSessionId.length > 64 ||
+      !/^[A-Za-z0-9_-]+$/.test(clientSessionId)
+    ) {
+      throw new BusinessError('H5 支付会话无效', 400, 'INVALID_H5_SESSION');
+    }
+
+    await this.ensureDefaultPlans();
+    const plan = await VipPlanModel.findOne({
+      where: {
+        plan_id: input.planId,
+        enabled: true,
+      },
+    });
+    const memberType = plan?.member_type;
+    if (!plan || !memberType || !isVipMemberType(memberType)) {
+      throw new BusinessError('套餐已下架');
+    }
+    const durationDays = Number(plan.duration_days);
+    const priceCents = Number(plan.price_cents);
+    if (
+      !Number.isInteger(durationDays) ||
+      durationDays <= 0 ||
+      !Number.isInteger(priceCents) ||
+      priceCents <= 0
+    ) {
+      console.error('[vipH5Order] invalid plan config', {
+        planId: plan.plan_id,
+      });
+      throw new BusinessError('套餐配置异常，请稍后重试', 503);
+    }
+
+    const existingOrder = await VipOrderModel.findOne({
+      where: {
+        h5_session_id: clientSessionId,
+        payment_type: VIP_PAYMENT_TYPES.WX_MWEB_H5,
+        status: VIP_ORDER_STATUS.PENDING,
+      },
+      order: [
+        ['created_at', 'DESC'],
+        ['id', 'DESC'],
+      ],
+    });
+    if (
+      existingOrder &&
+      existingOrder.plan_id === plan.plan_id &&
+      existingOrder.h5_pay_url &&
+      existingOrder.public_token &&
+      Date.now() - new Date(existingOrder.created_at).getTime() <=
+        DUPLICATE_ORDER_WINDOW_MS
+    ) {
+      return this.toH5OrderCreateResponse(existingOrder);
+    }
+    if (existingOrder) {
+      const checkedOrder = await this.queryAndSettleOrder(existingOrder, false);
+      if (checkedOrder.status === VIP_ORDER_STATUS.PAID) {
+        return this.toH5OrderCreateResponse(checkedOrder);
+      }
+      if (checkedOrder.status === VIP_ORDER_STATUS.PENDING) {
+        try {
+          await this.wxPayService.closeOrder(checkedOrder.order_no as string);
+          await checkedOrder.update({
+            status: VIP_ORDER_STATUS.CLOSED,
+          });
+        } catch (error) {
+          const code =
+            error instanceof BusinessError
+              ? error.code || 'WX_CLOSE_ORDER_FAILED'
+              : 'WX_CLOSE_ORDER_FAILED';
+          console.warn('[vipH5Order] close previous h5 order failed', {
+            orderNo: checkedOrder.order_no,
+            code,
+          });
+          throw new BusinessError('上一笔支付状态确认中，请稍后重试', 409);
+        }
+      }
+    }
+
+    const snapshot: PlanSnapshot = {
+      planId: plan.plan_id,
+      name: plan.name,
+      memberType,
+      durationDays,
+      priceCents,
+    };
+    const order = await this.createH5LocalOrder(snapshot, clientSessionId);
+    const expiresAt = this.getOrderExpiresAt(order);
+
+    try {
+      const paymentUrl = await this.wxPayService.createH5Order({
+        outTradeNo: order.order_no as string,
+        description: `鲸鱼会员-${snapshot.name}`,
+        amountCents: snapshot.priceCents,
+        payerClientIp: clientIp,
+        expiresAt,
+      });
+      order.h5_pay_url = paymentUrl;
+      order.status = VIP_ORDER_STATUS.PENDING;
+      order.last_wx_error_code = null;
+      await order.save();
+      return this.toH5OrderCreateResponse(order);
+    } catch (error) {
+      const code =
+        error instanceof BusinessError
+          ? error.code || 'WX_CREATE_H5_ORDER_FAILED'
+          : 'WX_CREATE_H5_ORDER_FAILED';
+      await order.update({
+        status: VIP_ORDER_STATUS.FAILED,
+        last_wx_error_code: code.slice(0, 64),
+      });
+      console.warn('[vipH5Order] create wx h5 order failed', {
+        orderNo: order.order_no,
+        code,
+      });
+      throw error;
+    }
+  }
+
+  async getH5Order(orderNo: string, orderToken: string) {
+    const normalizedOrderNo = String(orderNo || '').trim();
+    const normalizedToken = String(orderToken || '').trim();
+    if (
+      !normalizedOrderNo ||
+      normalizedOrderNo.length > 32 ||
+      !normalizedToken ||
+      normalizedToken.length > 64
+    ) {
+      throw new BusinessError('订单不存在', 404, 'H5_ORDER_NOT_FOUND');
+    }
+
+    let order = await VipOrderModel.findOne({
+      where: {
+        order_no: normalizedOrderNo,
+        payment_type: VIP_PAYMENT_TYPES.WX_MWEB_H5,
+      },
+    });
+    if (
+      !order ||
+      !order.public_token ||
+      !this.safeTokenEquals(order.public_token, normalizedToken)
+    ) {
+      throw new BusinessError('订单不存在', 404, 'H5_ORDER_NOT_FOUND');
+    }
+
+    const shouldQuery =
+      order.status === VIP_ORDER_STATUS.PENDING &&
+      Date.now() - new Date(order.created_at).getTime() >
+        ACTIVE_QUERY_DELAY_MS &&
+      (!order.last_wx_query_at ||
+        Date.now() - new Date(order.last_wx_query_at).getTime() >
+          H5_ORDER_ACTIVE_QUERY_INTERVAL_MS);
+    if (shouldQuery) {
+      await order.update({
+        last_wx_query_at: new Date(),
+      });
+      order = await this.queryAndSettleOrder(order, false);
+    }
+    return this.toH5OrderResponse(order);
   }
 
   async getOrderForUser(openid: string, orderNo: string) {
@@ -635,6 +827,7 @@ export class VipService {
     const order = await VipOrderModel.create({
       order_no: null,
       user_id: openid,
+      payment_type: VIP_PAYMENT_TYPES.GRANT,
       plan_id: type === 'infinity' ? 'infinity' : 'manual',
       plan_snapshot: {
         planId: type === 'infinity' ? 'infinity' : 'manual',
@@ -676,6 +869,7 @@ export class VipService {
       defaults: {
         order_no: null,
         user_id: openid,
+        payment_type: VIP_PAYMENT_TYPES.GRANT,
         plan_id: 'infinity',
         plan_snapshot: {
           planId: 'infinity',
@@ -718,6 +912,7 @@ export class VipService {
         defaults: {
           order_no: input.outTradeNo,
           user_id: input.openid,
+          payment_type: VIP_PAYMENT_TYPES.VIRTUAL_PAY,
           plan_id: product.productId,
           plan_snapshot: {
             planId: product.productId,
@@ -815,6 +1010,7 @@ export class VipService {
         defaults: {
           order_no: input.outTradeNo,
           user_id: input.openid,
+          payment_type: VIP_PAYMENT_TYPES.VIRTUAL_PAY,
           transaction_id: transactionId,
           trade_state: 'SUCCESS',
           amount_cents: Number(order.amount_cents),
@@ -885,6 +1081,7 @@ export class VipService {
       defaults: {
         order_no: null,
         user_id: openid,
+        payment_type: VIP_PAYMENT_TYPES.GRANT,
         plan_id: 'guest',
         plan_snapshot: {
           planId: 'guest',
@@ -908,7 +1105,8 @@ export class VipService {
 
   private async createLocalOrder(
     openid: string,
-    snapshot: PlanSnapshot
+    snapshot: PlanSnapshot,
+    paymentType: VipPaymentType = VIP_PAYMENT_TYPES.WX_JSAPI
   ): Promise<VipOrderModel> {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const orderNo = this.generateOrderNo();
@@ -916,11 +1114,42 @@ export class VipService {
         return await VipOrderModel.create({
           order_no: orderNo,
           user_id: openid,
+          payment_type: paymentType,
           plan_id: snapshot.planId,
           plan_snapshot: snapshot,
           amount_cents: snapshot.priceCents,
           currency: 'CNY',
           status: VIP_ORDER_STATUS.CREATING,
+        });
+      } catch (error: any) {
+        if (error?.name !== 'SequelizeUniqueConstraintError') {
+          throw error;
+        }
+      }
+    }
+    throw new BusinessError('订单号生成失败，请重试', 500);
+  }
+
+  private async createH5LocalOrder(
+    snapshot: PlanSnapshot,
+    clientSessionId: string
+  ): Promise<VipOrderModel> {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const orderNo = this.generateOrderNo('HP');
+      const publicToken = randomBytes(32).toString('base64url');
+      try {
+        return await VipOrderModel.create({
+          order_no: orderNo,
+          user_id: null,
+          payment_type: VIP_PAYMENT_TYPES.WX_MWEB_H5,
+          plan_id: snapshot.planId,
+          plan_snapshot: snapshot,
+          amount_cents: snapshot.priceCents,
+          currency: 'CNY',
+          status: VIP_ORDER_STATUS.CREATING,
+          h5_session_id: clientSessionId,
+          h5_pay_url: null,
+          public_token: publicToken,
         });
       } catch (error: any) {
         if (error?.name !== 'SequelizeUniqueConstraintError') {
@@ -949,7 +1178,7 @@ export class VipService {
       });
       throw new BusinessError('本地订单不存在', 500);
     }
-    this.assertWxTransactionMatches(order, transaction);
+    const payerOpenid = this.assertWxTransactionMatches(order, transaction);
     if (order.status === VIP_ORDER_STATUS.PAID) {
       return order;
     }
@@ -981,6 +1210,27 @@ export class VipService {
         throw new BusinessError('订单状态不允许入账', 500);
       }
       this.assertWxTransactionMatches(lockedOrder, transaction);
+      if (
+        this.getOrderPaymentType(lockedOrder) ===
+          VIP_PAYMENT_TYPES.WX_MWEB_H5 &&
+        !lockedOrder.user_id
+      ) {
+        if (!payerOpenid) {
+          throw new BusinessError('微信支付交易缺少付款用户', 400);
+        }
+        lockedOrder.user_id = payerOpenid;
+        await lockedOrder.update(
+          {
+            user_id: payerOpenid,
+          },
+          {
+            transaction: dbTransaction,
+          }
+        );
+      }
+      if (!lockedOrder.user_id) {
+        throw new BusinessError('订单用户信息缺失', 500);
+      }
       await this.grantMembership(
         lockedOrder,
         transaction,
@@ -1001,6 +1251,9 @@ export class VipService {
     source: 'CALLBACK' | 'QUERY',
     dbTransaction: Transaction
   ) {
+    if (!order.user_id) {
+      throw new BusinessError('订单用户信息缺失', 500);
+    }
     const snapshot = order.plan_snapshot as unknown as PlanSnapshot;
     if (
       !snapshot ||
@@ -1068,6 +1321,7 @@ export class VipService {
       defaults: {
         order_no: order.order_no,
         user_id: order.user_id,
+        payment_type: this.getOrderPaymentType(order),
         transaction_id: transaction.transaction_id as string,
         trade_state: transaction.trade_state,
         amount_cents: Number(transaction.amount.total),
@@ -1079,6 +1333,8 @@ export class VipService {
           outTradeNo: transaction.out_trade_no,
           transactionId: transaction.transaction_id,
           tradeState: transaction.trade_state,
+          tradeType: transaction.trade_type || null,
+          paymentType: this.getOrderPaymentType(order),
           amountCents: Number(transaction.amount.total),
           successTime: transaction.success_time || paidAt.toISOString(),
         },
@@ -1244,13 +1500,23 @@ export class VipService {
   ) {
     const { appId, mchId } = this.wxPayService.getMerchantIdentity();
     const payerOpenid = transaction.payer?.openid;
+    const paymentType = this.getOrderPaymentType(order);
+    const isH5 = paymentType === VIP_PAYMENT_TYPES.WX_MWEB_H5;
+    const invalidTradeType = isH5
+      ? transaction.trade_type !== 'MWEB'
+      : transaction.trade_type !== undefined &&
+        transaction.trade_type !== 'JSAPI';
     const invalid =
       !transaction.transaction_id ||
       transaction.trade_state !== 'SUCCESS' ||
       transaction.appid !== appId ||
       transaction.mchid !== mchId ||
       transaction.out_trade_no !== order.order_no ||
-      (payerOpenid !== undefined && payerOpenid !== order.user_id) ||
+      invalidTradeType ||
+      (isH5 && !payerOpenid) ||
+      (payerOpenid !== undefined &&
+        order.user_id != null &&
+        payerOpenid !== order.user_id) ||
       Number(transaction.amount?.total) !== Number(order.amount_cents) ||
       transaction.amount?.currency !== 'CNY' ||
       order.currency !== 'CNY';
@@ -1261,6 +1527,84 @@ export class VipService {
       });
       throw new BusinessError('微信支付交易信息校验失败', 400);
     }
+    return payerOpenid;
+  }
+
+  private getOrderPaymentType(order: VipOrderModel): VipPaymentType {
+    if (
+      order.payment_type &&
+      Object.values(VIP_PAYMENT_TYPES).includes(
+        order.payment_type as VipPaymentType
+      )
+    ) {
+      return order.payment_type as VipPaymentType;
+    }
+    return VIP_PAYMENT_TYPES.WX_JSAPI;
+  }
+
+  private getOrderExpiresAt(order: VipOrderModel) {
+    const createdAt = order.created_at
+      ? new Date(order.created_at)
+      : new Date();
+    return new Date(createdAt.getTime() + ORDER_CLOSE_AFTER_MS);
+  }
+
+  private toH5OrderCreateResponse(order: VipOrderModel) {
+    if (!order.public_token) {
+      throw new BusinessError('H5 订单查询凭证不存在', 500);
+    }
+    return {
+      data: {
+        orderNo: order.order_no,
+        status: this.normalizePublicOrderStatus(order.status),
+        amountCents: Number(order.amount_cents),
+        planName: String(
+          this.parsePlanSnapshot(order.plan_snapshot).name || '鲸鱼会员'
+        ),
+        paymentUrl:
+          order.status === VIP_ORDER_STATUS.PENDING ? order.h5_pay_url : null,
+        orderToken: order.public_token,
+        expiresAt: this.getOrderExpiresAt(order),
+      },
+    };
+  }
+
+  private toH5OrderResponse(order: VipOrderModel) {
+    return {
+      data: {
+        orderNo: order.order_no,
+        status: this.normalizePublicOrderStatus(order.status),
+        amountCents: Number(order.amount_cents),
+        planName: String(
+          this.parsePlanSnapshot(order.plan_snapshot).name || '鲸鱼会员'
+        ),
+        durationDays: Number(
+          this.parsePlanSnapshot(order.plan_snapshot).durationDays || 0
+        ),
+        paidAt: order.paid_at || null,
+        membershipEndAt:
+          order.status === VIP_ORDER_STATUS.PAID
+            ? order.membership_end_at || null
+            : null,
+        expiresAt: this.getOrderExpiresAt(order),
+      },
+    };
+  }
+
+  private normalizePublicOrderStatus(status: string) {
+    if (status === VIP_ORDER_STATUS.CREATING) {
+      return 'pending';
+    }
+    return status.toLowerCase();
+  }
+
+  private safeTokenEquals(expected: string, actual: string) {
+    const expectedBuffer = Buffer.from(expected, 'utf8');
+    const actualBuffer = Buffer.from(actual, 'utf8');
+    return (
+      expectedBuffer.length === actualBuffer.length &&
+      timingSafeEqual(expectedBuffer, actualBuffer)
+    );
   }
 
   private toOrderCreateResponse(order: VipOrderModel) {
@@ -1287,7 +1631,7 @@ export class VipService {
     };
   }
 
-  private generateOrderNo() {
+  private generateOrderNo(prefix = 'VIP') {
     const shanghaiSeconds = new Date(Date.now() + 8 * 60 * 60 * 1000);
     const dateText =
       String(shanghaiSeconds.getUTCFullYear()) +
@@ -1296,7 +1640,10 @@ export class VipService {
       String(shanghaiSeconds.getUTCHours()).padStart(2, '0') +
       String(shanghaiSeconds.getUTCMinutes()).padStart(2, '0') +
       String(shanghaiSeconds.getUTCSeconds()).padStart(2, '0');
-    return `VIP${dateText}${String(randomInt(0, 1_000_000)).padStart(6, '0')}`;
+    return `${prefix}${dateText}${String(randomInt(0, 1_000_000)).padStart(
+      6,
+      '0'
+    )}`;
   }
 
   private generateRefundNo() {

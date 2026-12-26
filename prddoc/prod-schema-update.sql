@@ -106,7 +106,10 @@ CREATE TABLE IF NOT EXISTS `vip_order` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `order_no` varchar(32) DEFAULT NULL
     COMMENT '微信 out_trade_no；guest/infinity 授予记录为空',
-  `user_id` varchar(64) NOT NULL COMMENT '用户 openid',
+  `user_id` varchar(64) DEFAULT NULL
+    COMMENT '用户 openid；H5 待支付订单在微信回调成功后绑定',
+  `payment_type` varchar(24) DEFAULT NULL
+    COMMENT 'WX_JSAPI|WX_MWEB_H5|VIRTUAL_PAY|GRANT',
   `plan_id` varchar(32) NOT NULL,
   `plan_snapshot` json NOT NULL COMMENT '下单时的套餐名称、价格、时长、会员类型快照',
   `amount_cents` int unsigned NOT NULL,
@@ -119,12 +122,23 @@ CREATE TABLE IF NOT EXISTS `vip_order` (
   `membership_start_at` datetime DEFAULT NULL,
   `membership_end_at` datetime DEFAULT NULL,
   `refund_status` varchar(20) DEFAULT NULL,
+  `h5_session_id` varchar(64) DEFAULT NULL
+    COMMENT 'H5 浏览器匿名会话标识，用于避免重复下单',
+  `h5_pay_url` text DEFAULT NULL
+    COMMENT '微信 H5 支付跳转地址，禁止写入日志',
+  `public_token` varchar(64) DEFAULT NULL
+    COMMENT 'H5 订单状态查询随机凭证',
+  `last_wx_query_at` datetime DEFAULT NULL
+    COMMENT '最近一次主动向微信查单的时间',
   `last_wx_error_code` varchar(64) DEFAULT NULL COMMENT '脱敏后的最近一次微信错误码',
   `created_at` datetime DEFAULT NULL,
   `updated_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_vip_order_order_no` (`order_no`),
   UNIQUE KEY `uk_vip_order_transaction_id` (`transaction_id`),
+  UNIQUE KEY `uk_vip_order_public_token` (`public_token`),
+  KEY `idx_vip_order_h5_session_status`
+    (`h5_session_id`, `status`, `created_at`),
   KEY `idx_vip_order_user_status_created` (`user_id`, `status`, `created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   COMMENT='会员订单及 guest/infinity 授予记录';
@@ -133,6 +147,8 @@ CREATE TABLE IF NOT EXISTS `vip_order` (
 ALTER TABLE `vip_order`
   MODIFY `order_no` varchar(32) DEFAULT NULL
     COMMENT '微信 out_trade_no；guest/infinity 授予记录为空',
+  MODIFY `user_id` varchar(64) DEFAULT NULL
+    COMMENT '用户 openid；H5 待支付订单在微信回调成功后绑定',
   MODIFY `status` varchar(20) NOT NULL DEFAULT 'CREATING'
     COMMENT 'CREATING|PENDING|PAID|CLOSED|FAILED|REFUNDED|GRANTED';
 
@@ -140,6 +156,8 @@ CREATE TABLE IF NOT EXISTS `vip_transaction` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `order_no` varchar(32) NOT NULL,
   `user_id` varchar(64) NOT NULL,
+  `payment_type` varchar(24) DEFAULT NULL
+    COMMENT 'WX_JSAPI|WX_MWEB_H5|VIRTUAL_PAY|GRANT',
   `transaction_id` varchar(64) NOT NULL,
   `trade_state` varchar(32) NOT NULL COMMENT 'SUCCESS|REFUND 等微信交易状态',
   `amount_cents` int unsigned NOT NULL,

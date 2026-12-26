@@ -45,10 +45,17 @@ export class VipOrderModel extends Model {
 
   @Column({
     type: DataType.STRING(64),
-    allowNull: false,
-    comment: '用户 openid',
+    allowNull: true,
+    comment: '用户 openid；H5 待支付订单在微信回调成功后绑定',
   })
-  user_id!: string;
+  user_id!: string | null;
+
+  @Column({
+    type: DataType.STRING(24),
+    allowNull: true,
+    comment: 'WX_JSAPI|WX_MWEB_H5|VIRTUAL_PAY|GRANT',
+  })
+  payment_type!: string | null;
 
   @Column({
     type: DataType.STRING(32),
@@ -119,6 +126,34 @@ export class VipOrderModel extends Model {
     allowNull: true,
   })
   refund_status!: string | null;
+
+  @Column({
+    type: DataType.STRING(64),
+    allowNull: true,
+    comment: 'H5 浏览器匿名会话标识，用于避免重复下单',
+  })
+  h5_session_id!: string | null;
+
+  @Column({
+    type: DataType.TEXT,
+    allowNull: true,
+    comment: '微信 H5 支付跳转地址，禁止写入日志',
+  })
+  h5_pay_url!: string | null;
+
+  @Column({
+    type: DataType.STRING(64),
+    allowNull: true,
+    comment: 'H5 订单状态查询随机凭证',
+  })
+  public_token!: string | null;
+
+  @Column({
+    type: DataType.DATE,
+    allowNull: true,
+    comment: '最近一次主动向微信查单的时间',
+  })
+  last_wx_query_at!: Date | null;
 
   @Column({
     type: DataType.STRING(64),
