@@ -318,7 +318,19 @@ $ bash scripts/update-playwright.sh
 $ bash scripts/update-playwright.sh --with-deps
 ```
 
-更新和浏览器安装成功后，脚本会同步修改 `/config/config.json` 中的
+如果线上只安装当前项目 Playwright 版本对应的浏览器，不更新 npm 依赖，使用生产安装脚本：
+
+```bash
+$ bash scripts/install-playwright-production.sh --check-only
+$ bash scripts/install-playwright-production.sh
+$ bash scripts/install-playwright-production.sh --with-deps
+```
+
+该脚本默认安装到 `/config/.playwright-browsers`，并会与 `/config/config.json`
+中的 `playwright.browsersPath` 做一致性检查。可以通过
+`PLAYWRIGHT_BROWSERS_PATH` 覆盖安装目录。
+
+`update-playwright.sh` 在更新和浏览器安装成功后，会同步修改 `/config/config.json` 中的
 `playwright.browsersPath`，其他配置保持不变。默认安装到当前运行用户的系统缓存目录，
 不会放到项目目录中；如果版本和浏览器都已匹配，会跳过浏览器安装。
 
