@@ -1,6 +1,7 @@
 import { Middleware } from '@midwayjs/core';
 import { IMiddleware } from 'egg';
 import { Stream } from 'stream';
+import { serializeLogValue } from './logSanitizer';
 
 @Middleware()
 export class LogMiddleware implements IMiddleware {
@@ -19,13 +20,13 @@ export class LogMiddleware implements IMiddleware {
         url.startsWith('/api/auth/wechat-login');
       console.log(
         `${method} ${url} - ${status} - ${ms}ms - [request_body]:${
-          sensitiveRoute ? '[redacted]' : JSON.stringify(body)
+          sensitiveRoute ? '[redacted]' : serializeLogValue(body)
         } ${ctx.userId || ''} [body]: ${
           sensitiveRoute
             ? '[redacted]'
             : ctx.body instanceof Stream
             ? '[stream]'
-            : JSON.stringify(ctx.body)
+            : serializeLogValue(ctx.body)
         }`
       );
     };

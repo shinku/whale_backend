@@ -87,6 +87,36 @@ describe('AllMiddleware error output', () => {
     });
   });
 
+  it('omits base64 request content when logging errors', async () => {
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const middleware = new AllMiddleware();
+    const handler = middleware.resolve();
+    const ctx = {
+      path: '/api/error_collect',
+      method: 'POST',
+      request: {
+        body: {
+          media_id: `data:image/png;base64,${'A'.repeat(256)}`,
+          productId: 'vip_1',
+        },
+      },
+      query: {},
+      set: jest.fn(),
+      body: undefined,
+      status: 200,
+    } as any;
+
+    await handler(ctx, async () => {
+      throw new BusinessError('请求参数错误', 400, 'INVALID_REQUEST');
+    });
+
+    expect(errorLog).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(errorLog.mock.calls[0][0]).request).toEqual({
+      media_id: '[base64 omitted]',
+      productId: 'vip_1',
+    });
+  });
+
   it('passes through streaming responses without JSON wrapping', async () => {
     const middleware = new AllMiddleware();
     const handler = middleware.resolve();

@@ -1,6 +1,7 @@
 import { Middleware } from '@midwayjs/core';
 import { IMiddleware, Context } from 'egg';
 import { Stream } from 'stream';
+import { serializeLogValue } from './logSanitizer';
 
 @Middleware()
 export class AllMiddleware implements IMiddleware {
@@ -47,7 +48,7 @@ export class AllMiddleware implements IMiddleware {
           : status >= 500
           ? '服务器内部错误'
           : e?.message || '请求失败';
-        console.log(e.stack)
+        console.log(e.stack);
         if (isWechatPayNotify) {
           ctx.status = status >= 500 ? status : 500;
           ctx.body = {
@@ -82,37 +83,12 @@ export class AllMiddleware implements IMiddleware {
             stack: error.stack,
           }
         : error;
-    const seen = new WeakSet<object>();
-    try {
-      console.error(
-        JSON.stringify(
-          {
-            error: errorContent,
-            request: ctx.request?.body ?? null,
-            query: ctx.query ?? {},
-          },
-          (_key, value) => {
-            if (typeof value === 'bigint') {
-              return value.toString();
-            }
-            if (value && typeof value === 'object') {
-              if (seen.has(value)) {
-                return '[Circular]';
-              }
-              seen.add(value);
-            }
-            return value;
-          }
-        )
-      );
-    } catch {
-      console.error(
-        JSON.stringify({
-          error: String(errorContent),
-          request: String(ctx.request?.body),
-          query: String(ctx.query),
-        })
-      );
-    }
+    console.error(
+      serializeLogValue({
+        error: errorContent,
+        request: ctx.request?.body ?? null,
+        query: ctx.query ?? {},
+      })
+    );
   }
 }
