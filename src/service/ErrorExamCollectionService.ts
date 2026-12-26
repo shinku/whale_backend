@@ -744,6 +744,25 @@ export class ErrorExamCollectionService {
     };
   }
 
+  async deleteByRequestId(openidValue: unknown, requestidValue: unknown) {
+    const openid = normalizeOpenid(openidValue);
+    const requestid = normalizeRequestId(requestidValue);
+    const deleted = await ErrorExamCollectionModel.destroy({
+      where: { requestid, openid },
+    });
+    if (deleted === 0) {
+      throw new BusinessError(
+        '错题集不存在或无权删除',
+        404,
+        'ERROR_EXAM_COLLECTION_NOT_FOUND'
+      );
+    }
+    return {
+      requestid,
+      deleted: true,
+    };
+  }
+
   async listByOpenid(
     openidValue: unknown,
     pageValue?: unknown,

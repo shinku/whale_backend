@@ -642,6 +642,51 @@ describe('ErrorExamCollectionService', () => {
     });
   });
 
+  it('deletes an owned collection by requestid', async () => {
+    const destroy = jest
+      .spyOn(ErrorExamCollectionModel, 'destroy')
+      .mockResolvedValue(1);
+    const service = new ErrorExamCollectionService();
+
+    await expect(
+      service.deleteByRequestId('openid-1', 'collection-requestid-1')
+    ).resolves.toEqual({
+      requestid: 'collection-requestid-1',
+      deleted: true,
+    });
+    expect(destroy).toHaveBeenCalledWith({
+      where: {
+        requestid: 'collection-requestid-1',
+        openid: 'openid-1',
+      },
+    });
+  });
+
+  it('rejects deleting a collection that is not owned by the user', async () => {
+    jest.spyOn(ErrorExamCollectionModel, 'destroy').mockResolvedValue(0);
+    const service = new ErrorExamCollectionService();
+
+    await expect(
+      service.deleteByRequestId('openid-1', 'other-user-collection')
+    ).rejects.toMatchObject({
+      status: 404,
+      code: 'ERROR_EXAM_COLLECTION_NOT_FOUND',
+    });
+  });
+
+  it('rejects an invalid collection requestid before deleting', async () => {
+    const destroy = jest.spyOn(ErrorExamCollectionModel, 'destroy');
+    const service = new ErrorExamCollectionService();
+
+    await expect(
+      service.deleteByRequestId('openid-1', '')
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_ERROR_EXAM_REQUEST_ID',
+    });
+    expect(destroy).not.toHaveBeenCalled();
+  });
+
   it('loads all collections for an openid when pagination is omitted', async () => {
     const rows = [
       {

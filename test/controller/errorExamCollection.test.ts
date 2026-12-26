@@ -395,6 +395,28 @@ describe('ErrorCollectController', () => {
     ).toHaveBeenCalledWith('openid-1', 'requestid-1', schema);
   });
 
+  it('deletes an error exam collection for the current user', async () => {
+    const controller = createController();
+    controller.errorExamCollectionService = {
+      deleteByRequestId: jest.fn().mockResolvedValue({
+        requestid: 'collection-requestid-1',
+        deleted: true,
+      }),
+    } as any;
+
+    await expect(
+      controller.deleteErrorExamCollection('collection-requestid-1')
+    ).resolves.toEqual({
+      data: {
+        requestid: 'collection-requestid-1',
+        deleted: true,
+      },
+    });
+    expect(
+      controller.errorExamCollectionService.deleteByRequestId
+    ).toHaveBeenCalledWith('openid-1', 'collection-requestid-1');
+  });
+
   it('lists collections by query openid and pagination', async () => {
     const controller = createController();
     controller.ctx.query = {

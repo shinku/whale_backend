@@ -78,7 +78,7 @@ export class VipTransactionModel extends Model {
   @Column({
     type: DataType.STRING(20),
     allowNull: false,
-    comment: 'CALLBACK|QUERY',
+    comment: 'CALLBACK|QUERY|VIRTUAL_PAY',
   })
   source!: string;
 

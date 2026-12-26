@@ -1,4 +1,4 @@
-import { Get, Inject, Param, Post, Provide, Put } from '@midwayjs/core';
+import { Del, Get, Inject, Param, Post, Provide, Put } from '@midwayjs/core';
 import { randomUUID } from 'crypto';
 import { Context } from 'egg';
 import { Readable } from 'stream';
@@ -202,6 +202,16 @@ export class ErrorCollectController {
   async getErrorExamCollection(@Param('requestid') requestid: string) {
     return {
       data: await this.errorExamCollectionService.getByRequestId(
+        this.requireUserId(),
+        requestid
+      ),
+    };
+  }
+
+  @Del('/:requestid')
+  async deleteErrorExamCollection(@Param('requestid') requestid: string) {
+    return {
+      data: await this.errorExamCollectionService.deleteByRequestId(
         this.requireUserId(),
         requestid
       ),

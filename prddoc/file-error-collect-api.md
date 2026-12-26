@@ -36,6 +36,7 @@ Authorization: Bearer <access_token>
 | `POST` | `/api/error_collect/images` | 根据 requestids 获取当前用户的图片 |
 | `GET` | `/api/error_collect` | 按 openid 查询错题集列表 |
 | `GET` | `/api/error_collect/:requestid` | 查询当前用户的一条错题集 |
+| `DELETE` | `/api/error_collect/:requestid` | 删除当前用户的一条错题集 |
 | `PUT` | `/api/error_collect/:requestid/pages` | 更新旧版 `{version,pages}` 错题集布局 |
 
 ## 3. 推荐调用流程
@@ -750,7 +751,33 @@ x-user-id: <当前用户 openid>
 详情接口返回错题集结构和图片 requestid，不会自动展开 `exams_pic`。图片地址可从
 `/collect` 的响应中保存，或使用 merge 响应中的 `pages` 获取。
 
-## 11. 更新旧版错题集页面布局
+## 11. 删除错题集
+
+```http
+DELETE /api/error_collect/:requestid
+x-user-id: <当前用户 openid>
+```
+
+只删除属于当前用户的一条 `error_exam_collection` 记录：
+
+- 必须同时匹配 `requestid` 和当前用户 openid；
+- 不删除 `error_collects` 中的原始错题图片，也不删除 OSS 图片文件；
+- 错题集不存在或属于其他用户时返回 `404 ERROR_EXAM_COLLECTION_NOT_FOUND`；
+- 重复删除同一 requestid 时，后续请求返回 404。
+
+成功响应：
+
+```json
+{
+  "status": 200,
+  "data": {
+    "requestid": "382e509f-283a-40c0-a02e-112cd976fe0b",
+    "deleted": true
+  }
+}
+```
+
+## 12. 更新旧版错题集页面布局
 
 ```http
 PUT /api/error_collect/:requestid/pages
@@ -791,9 +818,9 @@ x-user-id: <当前用户 openid>
 merge 生成的 `{ requestid, height }[][]` 错题集不支持调用该接口。需要调整分页时，重新调用
 `POST /api/error_collect/merge`。
 
-## 12. 数据库结构
+## 13. 数据库结构
 
-### 12.1 `error_collects`
+### 13.1 `error_collects`
 
 单张错题图片上传记录。
 
@@ -811,7 +838,7 @@ merge 生成的 `{ requestid, height }[][]` 错题集不支持调用该接口。
 - `uk_error_collects_requestid(requestid)`：唯一；
 - `idx_error_collects_openid(openid)`：普通索引。
 
-### 12.2 `error_exam_collection`
+### 13.2 `error_exam_collection`
 
 保存 merge 后的错题集。
 
@@ -832,7 +859,7 @@ merge 生成的 `{ requestid, height }[][]` 错题集不支持调用该接口。
 - `prddoc/migrations/20261212-create-error-collects.sql`
 - `prddoc/prod-schema-update.sql`
 
-## 13. 错误响应
+## 14. 错误响应
 
 错误统一返回：
 
